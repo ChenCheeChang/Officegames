@@ -2596,9 +2596,21 @@
       });
     }
 
+    _dropCoworkerItem(cw) {
+      if (!cw.heldItem) return;
+      this._placeOfficeItem(cw.heldItem, cw.x, 0.04, cw.z, cw.rotY);
+      cw.heldItem = null;
+      if (cw.heldMesh) {
+        cw.rig.holdAnchor.remove(cw.heldMesh);
+        disposeObject3D(cw.heldMesh);
+        cw.heldMesh = null;
+      }
+    }
+
     _alertCoworkersBossComing() {
       this.coworkers.forEach(cw => {
         if (cw.state === 'CHAOS') {
+          this._dropCoworkerItem(cw);
           cw.state = 'RUSH_SEAT';
           cw.rig.setMood('panic');
         }
@@ -2772,6 +2784,8 @@
 
         // Holding SIT button: aisle-aware panic-sprint toward own desk, then physically dive-slide into chair within 2.4m!
         if (this.sitHeld) {
+          this.charging = false;
+          this.chargeVal = 0;
           if (distToSeat <= 2.65) {
             this._seatPlayerNow();
           } else {
@@ -2932,16 +2946,12 @@
         rig.root.rotation.z = 0;
 
         if (cw.state === 'RUSH_SEAT') {
+          if (cw.heldItem) this._dropCoworkerItem(cw);
           const dx = cw.seat.seatX - cw.x;
           const dz = cw.seat.seatZ - cw.z;
           const d = Math.hypot(dx, dz);
-          const rushSpd = cw.slackerChance ? 3.2 : 6.4; // Slackers run slower -> risk getting fired!
-          if (d < 0.45) {
-            if (cw.heldItem) {
-              this._placeOfficeItem(cw.heldItem, cw.seat.seatX + 0.85, 0.04, cw.seat.seatZ, cw.rotY);
-              cw.heldItem = null;
-              if (cw.heldMesh) { cw.rig.holdAnchor.remove(cw.heldMesh); disposeObject3D(cw.heldMesh); cw.heldMesh = null; }
-            }
+          const rushSpd = cw.slackerChance ? 3.8 : 7.8; // Slackers run slower -> risk getting fired!
+          if (d < 1.35) {
             cw.x = cw.seat.seatX;
             cw.z = cw.seat.seatZ;
             cw.rotY = cw.seat.facingY;
@@ -2956,6 +2966,7 @@
             this._resolveDeskCollisions(cw, 0.38);
           }
         } else if (cw.state === 'SEATED') {
+          if (cw.heldItem) this._dropCoworkerItem(cw);
           cw.x = cw.seat.seatX;
           cw.z = cw.seat.seatZ;
           cw.rotY = cw.seat.facingY;
@@ -2986,9 +2997,9 @@
           }
 
           // AI Coworkers MUST physically pick up a nearby real office item before throwing!
-          if (!cw.heldItem && !this.boss.inPublic) {
-            const nearIdx = this._findNearestWorldItem(cw.x, cw.z, 2.2);
-            if (nearIdx >= 0 && Math.random() < dt * 1.4) {
+          if (!cw.heldItem && !this.boss.inPublic && this.boss.state !== 'TELEGRAPH_OUT' && this.boss.state !== 'TELEGRAPH_BACK') {
+            const nearIdx = this._findNearestWorldItem(cw.x, cw.z, 2.5);
+            if (nearIdx >= 0 && Math.random() < dt * 1.8) {
               const picked = this.worldItems.splice(nearIdx, 1)[0];
               this.scene.remove(picked.mesh);
               disposeObject3D(picked.mesh);
@@ -2996,29 +3007,35 @@
               cw.heldMesh = createItemMesh(picked.typeKey);
               cw.heldMesh.scale.setScalar(picked.typeKey === 'desk' ? 0.65 : 0.85);
               cw.rig.holdAnchor.add(cw.heldMesh);
+              cw.throwCooldown = 0.6 + Math.random() * 1.1; // Throw crisply soon after grabbing!
             }
           }
-          cw.throwCooldown -= dt * cfg.aiThrowRate;
+          cw.throwCooldown -= dt * Math.max(0.75, cfg.aiThrowRate);
           if (cw.heldItem && cw.throwCooldown <= 0 && !this.boss.inPublic && this.boss.state !== 'TELEGRAPH_OUT' && this.boss.state !== 'TELEGRAPH_BACK') {
-            cw.throwCooldown = 2.4 + Math.random() * 3.0;
-            const targetPlayer = Math.random() < 0.25 && this.player.state === 'FREE';
-            let tx = this.player.x, tz = this.player.z;
-            if (!targetPlayer) {
-              const others = this.coworkers.filter(o => o.id !== cw.id && o.state === 'CHAOS');
-              if (others.length > 0) {
-                const pick = others[Math.floor(Math.random() * others.length)];
-                tx = pick.x; tz = pick.z;
+            // Always pick nearest valid target (another coworker or player) so picked items ALWAYS get thrown!
+            let tx = this.player.x, tz = this.player.z, bestTd = (this.player.state === 'FREE' ? Math.hypot(tx - cw.x, tz - cw.z) : Infinity);
+            const preferPlayer = Math.random() < 0.25 && bestTd < 14;
+            if (!preferPlayer) {
+              bestTd = Infinity;
+              for (let j = 0; j < this.coworkers.length; j++) {
+                const o = this.coworkers[j];
+                if (o.id === cw.id || o.state !== 'CHAOS') continue;
+                const d = Math.hypot(o.x - cw.x, o.z - cw.z);
+                if (d < bestTd) { bestTd = d; tx = o.x; tz = o.z; }
+              }
+              if (bestTd === Infinity && this.player.state === 'FREE') {
+                tx = this.player.x; tz = this.player.z; bestTd = Math.hypot(tx - cw.x, tz - cw.z);
               }
             }
             const tdx = tx - cw.x, tdz = tz - cw.z;
             const td = Math.hypot(tdx, tdz) || 1;
-            if (td < 11.5) {
-              const itemKey = cw.heldItem;
-              cw.heldItem = null;
-              if (cw.heldMesh) { cw.rig.holdAnchor.remove(cw.heldMesh); disposeObject3D(cw.heldMesh); cw.heldMesh = null; }
-              cw.rotY = Math.atan2(tdx, tdz);
-              this._launchProjectile('coworker', cw, itemKey, cw.x, 1.5, cw.z, tdx / td, tdz / td, 0.35 + Math.random() * 0.45);
-            }
+            const itemKey = cw.heldItem;
+            cw.heldItem = null;
+            if (cw.heldMesh) { cw.rig.holdAnchor.remove(cw.heldMesh); disposeObject3D(cw.heldMesh); cw.heldMesh = null; }
+            cw.rotY = Math.atan2(tdx, tdz);
+            const pwr = Math.min(1, Math.max(0.25, td / 13));
+            this._launchProjectile('coworker', cw, itemKey, cw.x, 1.5, cw.z, tdx / td, tdz / td, pwr);
+            cw.throwCooldown = 2.0 + Math.random() * 2.2;
           }
         }
 
@@ -3027,8 +3044,13 @@
         const sw = Math.sin(cw.walkCycle) * 0.5;
         rig.leftLeg.rotation.x = sw;
         rig.rightLeg.rotation.x = -sw;
-        rig.leftArm.rotation.x = -sw * 0.7;
-        rig.rightArm.rotation.x = sw * 0.7;
+        if (cw.heldItem) {
+          rig.leftArm.rotation.x = -2.6;
+          rig.rightArm.rotation.x = -2.6;
+        } else {
+          rig.leftArm.rotation.x = -sw * 0.7;
+          rig.rightArm.rotation.x = sw * 0.7;
+        }
       }
     }
 
@@ -3396,6 +3418,8 @@
         try { btnSit.setPointerCapture(e.pointerId); } catch (_) {}
         btnSit.classList.add('pressed');
         this.sitHeld = true;
+        this.charging = false;
+        this.chargeVal = 0;
         if (this.player.state === 'FREE' || this.player.state === 'STAGGER') {
           const dSeat = Math.hypot(this.playerSeat.seatX - this.player.x, this.playerSeat.seatZ - this.player.z);
           if (dSeat <= 2.65) this._seatPlayerNow();
@@ -3416,7 +3440,15 @@
         this.keys[e.code] = true;
         if (e.code === 'Space' && !e.repeat) this._startThrowCharge();
         if (e.code === 'KeyE' && !e.repeat && this.running) this._grabNearestItem();
-        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.sitHeld = true;
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+          this.sitHeld = true;
+          this.charging = false;
+          this.chargeVal = 0;
+          if (this.running && (this.player.state === 'FREE' || this.player.state === 'STAGGER')) {
+            const dSeat = Math.hypot(this.playerSeat.seatX - this.player.x, this.playerSeat.seatZ - this.player.z);
+            if (dSeat <= 2.65) this._seatPlayerNow();
+          }
+        }
       });
       window.addEventListener('keyup', (e) => {
         this.keys[e.code] = false;
