@@ -1,0 +1,3445 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>辦公室大混亂 3D</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+      --sal: env(safe-area-inset-left, 0px);
+      --sar: env(safe-area-inset-right, 0px);
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100dvh;
+      overflow: hidden;
+      background: #0d111a;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang TC", "Noto Sans TC", sans-serif;
+      color: #f8fafc;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100dvh;
+      position: fixed;
+      inset: 0;
+      z-index: 1;
+    }
+
+    /* Minimalist Top HUD — Single Vertical Stack, Zero Overlap */
+    #hud {
+      position: fixed;
+      top: calc(var(--sat) + 10px);
+      left: calc(var(--sal) + 12px);
+      right: calc(var(--sar) + 12px);
+      z-index: 20;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
+    }
+    .hud-row {
+      width: 100%;
+      max-width: 460px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .hud-pill {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.2px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+      white-space: nowrap;
+    }
+    .hud-pill .accent { color: #fbbf24; }
+    .hud-pill .danger { color: #fb7185; }
+    .hud-pill .safe { color: #34d399; }
+
+    #music-btn {
+      pointer-events: auto;
+      cursor: pointer;
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(15, 23, 42, 0.8);
+      color: #f8fafc;
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(8px);
+      flex-shrink: 0;
+    }
+
+    #boss-banner {
+      width: 100%;
+      max-width: 380px;
+      text-align: center;
+      padding: 7px 14px;
+      border-radius: 14px;
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      transition: background 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+      border: 1.5px solid rgba(255, 255, 255, 0.2);
+    }
+    #boss-banner.party {
+      background: linear-gradient(90deg, rgba(168, 85, 247, 0.88), rgba(236, 72, 153, 0.88));
+      border-color: rgba(244, 114, 182, 0.8);
+    }
+    #boss-banner.warn {
+      background: linear-gradient(90deg, rgba(245, 158, 11, 0.94), rgba(239, 68, 68, 0.94));
+      border-color: #fde047;
+      animation: pulseWarn 0.38s infinite alternate;
+    }
+    #boss-banner.danger {
+      background: linear-gradient(90deg, rgba(220, 38, 38, 0.95), rgba(153, 27, 27, 0.95));
+      border-color: #fecaca;
+    }
+    #boss-banner.safe-sit {
+      background: linear-gradient(90deg, rgba(16, 185, 129, 0.9), rgba(5, 150, 105, 0.9));
+      border-color: #a7f3d0;
+    }
+    @keyframes pulseWarn {
+      from { transform: scale(1); }
+      to { transform: scale(1.04); }
+    }
+
+    #held-badge {
+      background: rgba(15, 23, 42, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      padding: 4px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      color: #e2e8f0;
+    }
+
+    /* Floating Toast / Combo Popup */
+    #toast-layer {
+      position: fixed;
+      top: calc(var(--sat) + 122px);
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 25;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+    .toast-msg {
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 800;
+      background: rgba(15, 23, 42, 0.86);
+      border: 1px solid rgba(251, 191, 36, 0.65);
+      color: #fef08a;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.38);
+      animation: toastFloat 1.15s ease-out forwards;
+      white-space: nowrap;
+    }
+    .toast-msg.fired {
+      background: rgba(185, 28, 28, 0.94);
+      border-color: #fecaca;
+      color: #fff;
+    }
+    @keyframes toastFloat {
+      0% { opacity: 0; transform: translateY(10px) scale(0.9); }
+      18% { opacity: 1; transform: translateY(0) scale(1.04); }
+      80% { opacity: 1; transform: translateY(-10px) scale(1); }
+      100% { opacity: 0; transform: translateY(-22px) scale(0.95); }
+    }
+
+    /* Touch Controls */
+    #controls {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      display: none;
+      pointer-events: none;
+    }
+    #joy-zone {
+      position: fixed;
+      left: 0;
+      bottom: 0;
+      width: 50%;
+      height: 46%;
+      pointer-events: auto;
+    }
+    #joy-base {
+      position: fixed;
+      left: calc(var(--sal) + 34px);
+      bottom: calc(var(--sab) + 36px);
+      width: 112px;
+      height: 112px;
+      border-radius: 50%;
+      background: rgba(15, 23, 42, 0.36);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      backdrop-filter: blur(4px);
+      pointer-events: none;
+      transition: opacity 0.15s ease;
+    }
+    #joy-knob {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 48px;
+      height: 48px;
+      margin-left: -24px;
+      margin-top: -24px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #ffffff, #cbd5e1);
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    }
+
+    .action-cluster {
+      position: fixed;
+      right: calc(var(--sar) + 20px);
+      bottom: calc(var(--sab) + 28px);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 12px;
+      pointer-events: none;
+    }
+    .action-subrow {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      pointer-events: none;
+    }
+    .act-btn {
+      pointer-events: auto;
+      border: none;
+      border-radius: 50%;
+      color: #fff;
+      font-weight: 900;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+      transition: transform 0.08s ease;
+    }
+    .act-btn:active, .act-btn.pressed {
+      transform: scale(0.92);
+    }
+    #btn-throw.disabled { opacity: 0.48; filter: grayscale(0.45); }
+    #btn-throw {
+      width: 86px;
+      height: 86px;
+      background: radial-gradient(circle at 30% 25%, #fb923c, #ea580c 68%, #9a3412);
+      border: 3px solid rgba(255, 255, 255, 0.45);
+      font-size: 16px;
+      line-height: 1.1;
+    }
+    #charge-ring {
+      position: absolute;
+      inset: -6px;
+      width: calc(100% + 12px);
+      height: calc(100% + 12px);
+      transform: rotate(-90deg);
+      pointer-events: none;
+    }
+    #btn-grab {
+      width: 62px;
+      height: 62px;
+      background: radial-gradient(circle at 30% 25%, #38bdf8, #0284c7 75%, #075985);
+      border: 2.5px solid rgba(255, 255, 255, 0.4);
+      font-size: 12px;
+      line-height: 1.15;
+    }
+    #btn-sit {
+      width: 72px;
+      height: 72px;
+      background: radial-gradient(circle at 30% 25%, #34d399, #059669 75%, #065f46);
+      border: 2.5px solid rgba(255, 255, 255, 0.48);
+      font-size: 13px;
+      line-height: 1.15;
+    }
+    #btn-sit.urgent {
+      background: radial-gradient(circle at 30% 25%, #fde047, #f59e0b 70%, #b45309);
+      color: #1e293b;
+      animation: pulseWarn 0.35s infinite alternate;
+    }
+
+    /* Screens & Modals (Minimalist Home Screen) */
+    .overlay-screen {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: calc(var(--sat) + 20px) 20px calc(var(--sab) + 20px);
+      background: radial-gradient(circle at 50% 35%, rgba(15, 23, 42, 0.42), rgba(7, 10, 19, 0.84));
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+    }
+    .overlay-screen.hidden { display: none; }
+
+    #home-top-audio {
+      position: fixed;
+      top: calc(var(--sat) + 14px);
+      right: calc(var(--sar) + 14px);
+      z-index: 45;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      background: rgba(15, 23, 42, 0.72);
+      color: #fff;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+
+    .title-card {
+      text-align: center;
+      max-width: 360px;
+      width: 100%;
+    }
+    .game-title {
+      margin: 0 0 8px;
+      font-size: clamp(34px, 9vw, 46px);
+      font-weight: 900;
+      letter-spacing: 1px;
+      background: linear-gradient(135deg, #fef08a 0%, #fb923c 45%, #f472b6 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.55));
+    }
+    .game-sub {
+      margin: 0 0 28px;
+      font-size: 14px;
+      color: #cbd5e1;
+      font-weight: 600;
+      letter-spacing: 0.5px;
+    }
+    .btn-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      width: 100%;
+      max-width: 260px;
+      margin: 0 auto;
+    }
+    .primary-btn {
+      padding: 15px 24px;
+      border-radius: 16px;
+      border: none;
+      font-size: 17px;
+      font-weight: 900;
+      letter-spacing: 0.8px;
+      color: #fff;
+      background: linear-gradient(135deg, #f97316, #ec4899);
+      box-shadow: 0 10px 26px rgba(236, 72, 153, 0.38);
+      cursor: pointer;
+    }
+    .primary-btn:active { transform: scale(0.97); }
+    .secondary-btn {
+      padding: 13px 22px;
+      border-radius: 16px;
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      font-size: 15px;
+      font-weight: 800;
+      color: #f8fafc;
+      background: rgba(15, 23, 42, 0.72);
+      cursor: pointer;
+    }
+    .secondary-btn:active { transform: scale(0.97); }
+
+    .modal-box {
+      width: 100%;
+      max-width: 390px;
+      max-height: 80dvh;
+      overflow-y: auto;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1.5px solid rgba(255, 255, 255, 0.2);
+      border-radius: 22px;
+      padding: 22px 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+      text-align: left;
+    }
+    .modal-box h2 {
+      margin: 0 0 12px;
+      font-size: 22px;
+      font-weight: 900;
+      text-align: center;
+      color: #fde047;
+    }
+    .modal-box ul {
+      margin: 0 0 18px;
+      padding-left: 18px;
+      font-size: 14px;
+      line-height: 1.65;
+      color: #e2e8f0;
+    }
+    .modal-box li { margin-bottom: 8px; }
+    .modal-box strong { color: #fbbf24; }
+
+    .result-box {
+      text-align: center;
+    }
+    .fired-stamp {
+      display: inline-block;
+      padding: 6px 18px;
+      border: 4px solid #ef4444;
+      border-radius: 10px;
+      color: #ef4444;
+      font-size: 24px;
+      font-weight: 900;
+      letter-spacing: 3px;
+      transform: rotate(-7deg);
+      margin-bottom: 12px;
+      background: rgba(239, 68, 68, 0.12);
+    }
+    .clear-stamp {
+      display: inline-block;
+      padding: 6px 18px;
+      border: 4px solid #34d399;
+      border-radius: 10px;
+      color: #34d399;
+      font-size: 22px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      transform: rotate(-4deg);
+      margin-bottom: 12px;
+      background: rgba(52, 211, 153, 0.12);
+    }
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin: 14px 0 20px;
+    }
+    .stat-cell {
+      background: rgba(30, 41, 59, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 12px;
+      padding: 10px;
+    }
+    .stat-label { font-size: 11px; color: #94a3b8; font-weight: 700; }
+    .stat-val { font-size: 20px; font-weight: 900; color: #f8fafc; margin-top: 2px; }
+    .result-reason {
+      font-size: 14px;
+      color: #fca5a5;
+      font-weight: 700;
+      margin: 0 0 10px;
+    }
+    .result-reason.good { color: #a7f3d0; }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Minimalist Top HUD -->
+  <div id="hud">
+    <div class="hud-row">
+      <div class="hud-pill"><span id="hud-day">週一</span> · <span class="accent" id="hud-ko">0/6</span> 倒地</div>
+      <div class="hud-pill">⏱ <span id="hud-time">65</span>s · <span class="accent" id="hud-score">0</span>分</div>
+      <button id="music-btn" type="button" aria-label="音樂開關">🔊</button>
+    </div>
+    <div id="boss-banner" class="party">🎉 老闆在辦公室裡 — 狂丟文具開趴！</div>
+    <div id="held-badge">手持：空手（靠近桌上或地上物品按「拿東西」）</div>
+  </div>
+
+  <div id="toast-layer"></div>
+
+  <!-- iPhone Multitouch Controls -->
+  <div id="controls">
+    <div id="joy-zone"></div>
+    <div id="joy-base"><div id="joy-knob"></div></div>
+    <div class="action-cluster">
+      <div class="action-subrow">
+        <button id="btn-grab" class="act-btn" type="button">拿東西</button>
+        <button id="btn-sit" class="act-btn" type="button">火速<br>坐回</button>
+      </div>
+      <button id="btn-throw" class="act-btn" type="button">
+        <svg id="charge-ring" viewBox="0 0 100 100">
+          <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(255,255,255,0.18)" stroke-width="5" />
+          <circle id="charge-arc" cx="50" cy="50" r="46" fill="none" stroke="#fde047" stroke-width="6"
+                  stroke-linecap="round" stroke-dasharray="289" stroke-dashoffset="289" />
+        </svg>
+        <span>丟擲</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Minimalist Home Screen -->
+  <button id="home-top-audio" type="button" aria-label="音效開關">🔊</button>
+  <div id="home-screen" class="overlay-screen">
+    <div class="title-card">
+      <h1 class="game-title">辦公室大混亂</h1>
+      <p class="game-sub">老闆不在開趴狂砸 · 老闆一來秒變乖寶寶</p>
+      <div class="btn-stack">
+        <button id="btn-start" class="primary-btn" type="button">開始上班</button>
+        <button id="btn-rules" class="secondary-btn" type="button">遊戲規則</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rules Modal -->
+  <div id="rules-modal" class="overlay-screen hidden">
+    <div class="modal-box">
+      <h2>辦公室生存法則</h2>
+      <ul>
+        <li><strong>趁老闆不在瘋狂砸同事：</strong>只要老闆在自己辦公室、去上廁所或外出，燈光立刻變夜店、音樂變舞曲！按住<strong>「丟擲」</strong>蓄力瞄準，水杯、公文夾、書本、垃圾桶、螢幕、電腦主機、辦公椅甚至整張辦公桌都能用力砸向同事！</li>
+        <li><strong>老闆一進公區立刻裝乖：</strong>老闆開門或電梯叮咚前會有預警。只要老闆踏入開放辦公區，燈光秒切辦公室平板燈、音樂秒切古典樂，所有人必須馬上按<strong>「火速坐回」</strong>回到自己的座位假裝打字辦公！</li>
+        <li><strong>老闆根本不在乎慘況：</strong>滿地碎螢幕、倒地昏迷的同事老闆完全視而不見！他只在乎公區巡邏時「你人有沒有坐在位子上」。沒坐好或還在丟東西會直接被<strong>開除淘汰</strong>！</li>
+        <li><strong>真實取物原則：</strong>所有物品皆為辦公室現場實物，絕不憑空出現！請先移動到辦公桌或地上物品旁按<strong>「拿東西」</strong>（E 鍵）拿起來，再按住<strong>「丟擲」</strong>（空白鍵）蓄力砸向同事；砸出去落地後的東西也能再次撿起狂丟！按住<strong>「火速坐回」</strong>（Shift 鍵）衝回座位裝忙。</li>
+      </ul>
+      <div class="btn-stack">
+        <button id="btn-close-rules" class="primary-btn" type="button">了解，準備開砸！</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stage Clear / Eliminated Modal -->
+  <div id="result-modal" class="overlay-screen hidden">
+    <div class="modal-box result-box">
+      <div id="result-stamp" class="clear-stamp">安全下班！</div>
+      <h2 id="result-title">週一打卡成功</h2>
+      <p id="result-reason" class="result-reason good">老闆稱讚你非常認真辦公！</p>
+      <div class="stat-grid">
+        <div class="stat-cell"><div class="stat-label">擊倒同事</div><div class="stat-val" id="stat-ko">0</div></div>
+        <div class="stat-cell"><div class="stat-label">混亂分數</div><div class="stat-val" id="stat-score">0</div></div>
+        <div class="stat-cell"><div class="stat-label">砸毀財物</div><div class="stat-val" id="stat-items">0</div></div>
+        <div class="stat-cell"><div class="stat-label">同事被開除</div><div class="stat-val" id="stat-fired">0</div></div>
+      </div>
+      <div class="btn-stack">
+        <button id="btn-result-primary" class="primary-btn" type="button">進入下一關</button>
+        <button id="btn-result-home" class="secondary-btn" type="button">返回主畫面</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* =========================================================================
+     1. STAGE CONFIG & WEAPON PHYSICS TABLE
+     ========================================================================= */
+  const STAGES = [
+    { day: '週一', title: '週一症候群', targetKO: 6,  duration: 75, bossPatrolMin: 6.5, bossAwayMin: 8.5, bossSpeed: 3.4, aiThrowRate: 0.45, fakeoutChance: 0.0 },
+    { day: '週二', title: '週二專案地獄', targetKO: 8,  duration: 80, bossPatrolMin: 6.0, bossAwayMin: 7.8, bossSpeed: 3.8, aiThrowRate: 0.65, fakeoutChance: 0.15 },
+    { day: '週三', title: '週三小週末暴走', targetKO: 10, duration: 85, bossPatrolMin: 5.5, bossAwayMin: 7.2, bossSpeed: 4.1, aiThrowRate: 0.85, fakeoutChance: 0.25 },
+    { day: '週四', title: '週四總部大突襲', targetKO: 12, duration: 92, bossPatrolMin: 5.0, bossAwayMin: 6.6, bossSpeed: 4.4, aiThrowRate: 1.05, fakeoutChance: 0.35 },
+    { day: '週五', title: '週五無道德狂歡', targetKO: 14, duration: 98, bossPatrolMin: 4.6, bossAwayMin: 6.2, bossSpeed: 4.8, aiThrowRate: 1.25, fakeoutChance: 0.45 }
+  ];
+
+  // 8 Requested Office Throwables with Differentiated Physics
+  const ITEM_TYPES = {
+    mug:      { name: '馬克水杯',   mass: 0.5,  speedMin: 11, speedMax: 21, gravity: 15, radius: 0.24, knockback: 5.5,  aoe: 0.55, score: 100, spin: 12, bounce: 0.32, sfx: 'glass',  color: 0x38bdf8 },
+    folder:   { name: '公文夾',     mass: 0.6,  speedMin: 12, speedMax: 22, gravity: 12, radius: 0.30, knockback: 5.0,  aoe: 0.65, score: 110, spin: 16, bounce: 0.22, sfx: 'paper',  color: 0xf59e0b },
+    book:     { name: '精裝企劃書', mass: 1.0,  speedMin: 10, speedMax: 19, gravity: 16, radius: 0.28, knockback: 6.8,  aoe: 0.62, score: 130, spin: 10, bounce: 0.26, sfx: 'thud',   color: 0xef4444 },
+    trash:    { name: '辦公垃圾桶', mass: 1.6,  speedMin: 9.5,speedMax: 18, gravity: 17, radius: 0.38, knockback: 8.2,  aoe: 0.85, score: 160, spin: 8,  bounce: 0.45, sfx: 'metal',  color: 0x64748b },
+    monitor:  { name: '電腦螢幕',   mass: 2.6,  speedMin: 8.5,speedMax: 16.5,gravity: 18.5,radius: 0.48,knockback: 10.5, aoe: 1.05, score: 240, spin: 6.5,bounce: 0.24, sfx: 'spark',  color: 0x1e293b },
+    pc:       { name: '電腦主機',   mass: 3.4,  speedMin: 8.0,speedMax: 15.5,gravity: 19.5,radius: 0.46,knockback: 12.0, aoe: 1.15, score: 280, spin: 5.5,bounce: 0.28, sfx: 'spark',  color: 0x0f172a },
+    chair:    { name: '旋轉辦公椅', mass: 3.8,  speedMin: 7.8,speedMax: 15.0,gravity: 19.5,radius: 0.56,knockback: 12.5, aoe: 1.25, score: 320, spin: 9.0,bounce: 0.42, sfx: 'metal',  color: 0x334155 },
+    desk:     { name: '整張辦公桌', mass: 5.5,  speedMin: 7.0,speedMax: 13.5,gravity: 21.0,radius: 0.82,knockback: 15.5, aoe: 1.75, score: 500, spin: 4.0,bounce: 0.20, sfx: 'crash',  color: 0xd97706 }
+  };
+  const ITEM_KEYS = Object.keys(ITEM_TYPES);
+
+  // Tao Zhu Casting Names (Male & Female)
+  const CAST_PROFILES = [
+    { name: '阿軒', gender: 'M', hair: 'parted',   hairCol: 0x1e1b18, shirtCol: 0xe0f2fe, tieCol: 0x0284c7, pantsCol: 0x1e293b },
+    { name: '凱文', gender: 'M', hair: 'textured', hairCol: 0x2b211a, shirtCol: 0xfef3c7, tieCol: 0xd97706, pantsCol: 0x334155 },
+    { name: '子豪', gender: 'M', hair: 'wavy',     hairCol: 0x18181b, shirtCol: 0xdcfce7, tieCol: 0x15803d, pantsCol: 0x1f2937 },
+    { name: '宇森', gender: 'M', hair: 'parted',   hairCol: 0x3b281c, shirtCol: 0xf3e8ff, tieCol: 0x7e22ce, pantsCol: 0x0f172a },
+    { name: '柏翰', gender: 'M', hair: 'textured', hairCol: 0x1c1917, shirtCol: 0xffffff, tieCol: 0xdc2626, pantsCol: 0x334155 },
+    { name: '佑辰', gender: 'M', hair: 'wavy',     hairCol: 0x292524, shirtCol: 0xe2e8f0, tieCol: 0x2563eb, pantsCol: 0x1e293b },
+    { name: '志明', gender: 'M', hair: 'parted',   hairCol: 0x1e1b18, shirtCol: 0xffedd5, tieCol: 0xea580c, pantsCol: 0x27272a },
+    { name: '小晴', gender: 'F', hair: 'ponytail', hairCol: 0x2c1e16, shirtCol: 0xfce7f3, tieCol: 0xdb2777, pantsCol: 0x334155 },
+    { name: '昀希', gender: 'F', hair: 'bob',      hairCol: 0x1c1917, shirtCol: 0xe0e7ff, tieCol: 0x4f46e5, pantsCol: 0x1e293b },
+    { name: '若寧', gender: 'F', hair: 'buns',     hairCol: 0x3f2a1d, shirtCol: 0xfef9c3, tieCol: 0xca8a04, pantsCol: 0x3f3f46 },
+    { name: '采薇', gender: 'F', hair: 'long',     hairCol: 0x18181b, shirtCol: 0xd1fae5, tieCol: 0x059669, pantsCol: 0x1e293b },
+    { name: '心妍', gender: 'F', hair: 'ponytail', hairCol: 0x452b1c, shirtCol: 0xffe4e6, tieCol: 0xe11d48, pantsCol: 0x27272a },
+    { name: '語彤', gender: 'F', hair: 'bob',      hairCol: 0x261c17, shirtCol: 0xf0f9ff, tieCol: 0x0369a1, pantsCol: 0x334155 },
+    { name: '佩珊', gender: 'F', hair: 'long',     hairCol: 0x1c1917, shirtCol: 0xfaf5ff, tieCol: 0x9333ea, pantsCol: 0x1e293b }
+  ];
+
+  /* =========================================================================
+     2. WEB AUDIO ENGINE — INSTANT WHIP-CUT BETWEEN 3 PARTY TRACKS & CLASSICAL
+     ========================================================================= */
+  class OfficeAudioEngine {
+    constructor() {
+      this.ctx = null;
+      this.master = null;
+      this.bgmGain = null;
+      this.sfxGain = null;
+      this.muted = false;
+      this.mode = 'party';       // 'party' | 'classical' | 'off'
+      this.partyTrack = 0;       // 0: Pop Nu-Disco, 1: Club EDM, 2: Viral Dance Hit
+      this.step = 0;
+      this.nextNoteTime = 0;
+      this.schedulerId = null;
+      this.noiseBuf = null;
+    }
+
+    init() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+        return;
+      }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      const comp = this.ctx.createDynamicsCompressor();
+      comp.threshold.value = -14;
+      comp.knee.value = 18;
+      comp.ratio.value = 6;
+      comp.attack.value = 0.003;
+      comp.release.value = 0.16;
+
+      this.master = this.ctx.createGain();
+      this.master.gain.value = this.muted ? 0 : 0.85;
+
+      this.bgmGain = this.ctx.createGain();
+      this.bgmGain.gain.value = 0.42;
+
+      this.sfxGain = this.ctx.createGain();
+      this.sfxGain.gain.value = 0.68;
+
+      this.bgmGain.connect(comp);
+      this.sfxGain.connect(comp);
+      comp.connect(this.master);
+      this.master.connect(this.ctx.destination);
+
+      // Shared white noise buffer for snares, claps, glass, paper
+      const len = this.ctx.sampleRate * 1.2;
+      this.noiseBuf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = this.noiseBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+
+      this.nextNoteTime = this.ctx.currentTime + 0.05;
+      if (!this.schedulerId) {
+        this.schedulerId = setInterval(() => this._schedule(), 25);
+      }
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      if (this.master && this.ctx) {
+        this.master.gain.setTargetAtTime(this.muted ? 0 : 0.85, this.ctx.currentTime, 0.02);
+      }
+      return this.muted;
+    }
+
+    setMode(newMode, pickNewPartyTrack = false) {
+      if (pickNewPartyTrack && newMode === 'party') {
+        this.partyTrack = (this.partyTrack + 1 + Math.floor(Math.random() * 2)) % 3;
+      }
+      if (this.mode === newMode && !pickNewPartyTrack) return;
+      this.mode = newMode;
+      // Instant whip-cut reset for maximum comedic effect when Boss steps out!
+      if (this.ctx) {
+        this.bgmGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.bgmGain.gain.setValueAtTime(0.01, this.ctx.currentTime);
+        this.bgmGain.gain.linearRampToValueAtTime(newMode === 'classical' ? 0.36 : 0.44, this.ctx.currentTime + 0.04);
+        this.nextNoteTime = this.ctx.currentTime + 0.02;
+      }
+      this.step = 0;
+    }
+
+    _midiToFreq(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+    _schedule() {
+      if (!this.ctx || this.ctx.state !== 'running' || this.mode === 'off') return;
+      const ahead = 0.12;
+      while (this.nextNoteTime < this.ctx.currentTime + ahead) {
+        if (this.mode === 'classical') {
+          this._playClassicalStep(this.step, this.nextNoteTime);
+          this.nextNoteTime += (60 / 112) / 4; // 16th note at 112 BPM
+        } else {
+          const bpm = this.partyTrack === 0 ? 122 : (this.partyTrack === 1 ? 128 : 134);
+          this._playPartyStep(this.partyTrack, this.step, this.nextNoteTime);
+          this.nextNoteTime += (60 / bpm) / 4;
+        }
+        this.step = (this.step + 1) % 256; // 16-bar long phrases (~30-40s+ variation)
+      }
+    }
+
+    _synthTone(freq, time, dur, type, vol, target = this.bgmGain, filterFreq = 4200) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      const flt = this.ctx.createBiquadFilter();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, time);
+      flt.type = 'lowpass';
+      flt.frequency.setValueAtTime(filterFreq, time);
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(vol, time + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+      osc.connect(flt);
+      flt.connect(gain);
+      gain.connect(target);
+      osc.start(time);
+      osc.stop(time + dur + 0.02);
+    }
+
+    _kick(time, vol = 0.72) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(145, time);
+      osc.frequency.exponentialRampToValueAtTime(42, time + 0.11);
+      gain.gain.setValueAtTime(vol, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.19);
+      osc.connect(gain);
+      gain.connect(this.bgmGain);
+      osc.start(time);
+      osc.stop(time + 0.21);
+    }
+
+    _hat(time, open = false, vol = 0.18) {
+      if (!this.noiseBuf) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 7200;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(vol, time);
+      g.gain.exponentialRampToValueAtTime(0.001, time + (open ? 0.14 : 0.04));
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(this.bgmGain);
+      src.start(time);
+      src.stop(time + (open ? 0.16 : 0.05));
+    }
+
+    _clap(time, vol = 0.34) {
+      if (!this.noiseBuf) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1600;
+      bp.Q.value = 1.2;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(vol, time);
+      g.gain.exponentialRampToValueAtTime(0.001, time + 0.13);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.bgmGain);
+      src.start(time);
+      src.stop(time + 0.15);
+    }
+
+    _playPartyStep(track, s, t) {
+      const bar = Math.floor(s / 16);
+      const stepInBar = s % 16;
+      const section = Math.floor(bar / 4) % 4; // 4 distinct 4-bar sections
+
+      // 4-on-the-floor punchy club kick
+      if (stepInBar % 4 === 0) this._kick(t, track === 1 ? 0.78 : 0.66);
+      if (stepInBar === 4 || stepInBar === 12) this._clap(t, 0.32);
+      if (stepInBar % 2 === 0) this._hat(t, stepInBar % 4 === 2, stepInBar % 4 === 2 ? 0.16 : 0.08);
+      // Pre-drop snare roll on bar 7 & 15
+      if ((bar % 8 === 7) && stepInBar >= 8 && stepInBar % 2 === 0) this._clap(t, 0.24);
+
+      if (track === 0) {
+        // Track 0: Pop Nu-Disco (F minor / Ab major catchy groove)
+        const roots = [41, 44, 46, 48]; // F2, Ab2, Bb2, C3
+        const root = roots[(bar + (section === 2 ? 1 : 0)) % 4];
+        const bassPat = [0, 0, 12, 0, 0, 7, 12, 0, 0, 0, 12, 7, 0, 10, 12, 7];
+        if (stepInBar % 2 === 0 || stepInBar === 11) {
+          this._synthTone(this._midiToFreq(root + bassPat[stepInBar]), t, 0.14, 'sawtooth', 0.22, this.bgmGain, 1100);
+        }
+        const melody = [72, 0, 75, 77, 0, 75, 72, 0, 70, 0, 72, 75, 77, 0, 80, 77];
+        const mNote = melody[stepInBar];
+        if (mNote) {
+          const shift = section === 1 ? 2 : (section === 3 ? -2 : 0);
+          this._synthTone(this._midiToFreq(mNote + shift), t, 0.18, 'triangle', 0.21, this.bgmGain, 3600);
+        }
+      } else if (track === 1) {
+        // Track 1: Nightclub EDM / House (A minor)
+        const roots = [45, 41, 48, 43]; // A2, F2, C3, G2
+        const root = roots[bar % 4];
+        if (stepInBar % 4 === 2) {
+          this._synthTone(this._midiToFreq(root), t, 0.18, 'sawtooth', 0.26, this.bgmGain, 900);
+          this._synthTone(this._midiToFreq(root + 12), t, 0.16, 'square', 0.12, this.bgmGain, 1800);
+        }
+        // Supersaw chord stabs
+        if (stepInBar === 0 || stepInBar === 6 || stepInBar === 12) {
+          const chord = [root + 12, root + 15, root + 19];
+          chord.forEach(n => this._synthTone(this._midiToFreq(n), t, 0.22, 'sawtooth', 0.09, this.bgmGain, 2800));
+        }
+        // High EDM arp
+        const arp = [69, 72, 76, 81, 76, 72, 79, 76, 69, 72, 76, 84, 81, 79, 76, 72];
+        if (section !== 0 || stepInBar % 2 === 0) {
+          this._synthTone(this._midiToFreq(arp[stepInBar]), t, 0.11, 'square', 0.11, this.bgmGain, 3400);
+        }
+      } else {
+        // Track 2: Viral Catchy Dance Hit (E minor / G major hyper hook)
+        const roots = [40, 43, 47, 45]; // E2, G2, B2, A2
+        const root = roots[bar % 4];
+        const oct = stepInBar % 2 === 0 ? 0 : 12;
+        this._synthTone(this._midiToFreq(root + oct), t, 0.10, 'sawtooth', 0.19, this.bgmGain, 1400);
+        const hookA = [76, 76, 0, 79, 0, 76, 74, 71, 72, 0, 74, 76, 79, 0, 83, 79];
+        const hookB = [83, 0, 81, 79, 76, 0, 79, 76, 74, 76, 79, 0, 81, 79, 76, 74];
+        const note = (section % 2 === 0 ? hookA : hookB)[stepInBar];
+        if (note) {
+          this._synthTone(this._midiToFreq(note), t, 0.15, 'sawtooth', 0.15, this.bgmGain, 4200);
+        }
+      }
+    }
+
+    _playClassicalStep(s, t) {
+      // Refined Baroque/Mozart Allegro in C Major / G Major (Harpsichord + Chamber Strings)
+      const bar = Math.floor(s / 16);
+      const st = s % 16;
+      const chords = [
+        [60, 64, 67], [60, 64, 67], [62, 65, 69], [59, 62, 67],
+        [60, 64, 67], [57, 60, 64], [62, 65, 69], [59, 62, 67]
+      ];
+      const ch = chords[bar % chords.length];
+      // Alberti bass pattern on 8th notes
+      if (st % 2 === 0) {
+        const alberti = [ch[0], ch[2], ch[1], ch[2], ch[0], ch[2], ch[1], ch[2]];
+        const bNote = alberti[st / 2] - 12;
+        this._synthTone(this._midiToFreq(bNote), t, 0.24, 'triangle', 0.17, this.bgmGain, 2100);
+      }
+      // Violin/Flute lead melody
+      const phraseA = [72, 0, 76, 0, 79, 0, 76, 74, 72, 0, 74, 76, 74, 0, 71, 0];
+      const phraseB = [79, 0, 77, 76, 74, 0, 76, 74, 72, 74, 76, 79, 76, 0, 72, 0];
+      const mel = (Math.floor(bar / 2) % 2 === 0 ? phraseA : phraseB)[st];
+      if (mel) {
+        this._synthTone(this._midiToFreq(mel), t, 0.26, 'sine', 0.22, this.bgmGain, 3200);
+        this._synthTone(this._midiToFreq(mel + 12), t, 0.16, 'triangle', 0.05, this.bgmGain, 2800);
+      }
+    }
+
+    playSFX(type, intensity = 1) {
+      if (!this.ctx || this.ctx.state !== 'running' || this.muted) return;
+      const t = this.ctx.currentTime;
+      const v = Math.min(1, 0.5 + intensity * 0.4);
+
+      if (type === 'throw') {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(220, t);
+        osc.frequency.exponentialRampToValueAtTime(95, t + 0.13);
+        g.gain.setValueAtTime(0.24 * v, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+        osc.connect(g); g.connect(this.sfxGain);
+        osc.start(t); osc.stop(t + 0.15);
+      } else if (type === 'glass' || type === 'spark') {
+        if (this.noiseBuf) {
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuf;
+          const hp = this.ctx.createBiquadFilter();
+          hp.type = 'bandpass';
+          hp.frequency.value = type === 'glass' ? 3800 : 2100;
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.45 * v, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.24);
+          src.connect(hp); hp.connect(g); g.connect(this.sfxGain);
+          src.start(t); src.stop(t + 0.26);
+        }
+        this._synthTone(type === 'glass' ? 1480 : 180, t, 0.18, 'sawtooth', 0.22 * v, this.sfxGain, 4000);
+      } else if (type === 'paper') {
+        if (this.noiseBuf) {
+          const src = this.ctx.createBufferSource();
+          src.buffer = this.noiseBuf;
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = 1400;
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(0.32 * v, t);
+          g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+          src.connect(bp); bp.connect(g); g.connect(this.sfxGain);
+          src.start(t); src.stop(t + 0.18);
+        }
+      } else if (type === 'metal') {
+        this._synthTone(320, t, 0.22, 'square', 0.24 * v, this.sfxGain, 2600);
+        this._synthTone(487, t, 0.18, 'triangle', 0.18 * v, this.sfxGain, 3200);
+      } else if (type === 'thud' || type === 'crash' || type === 'ko') {
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(type === 'crash' ? 115 : 155, t);
+        osc.frequency.exponentialRampToValueAtTime(36, t + 0.22);
+        g.gain.setValueAtTime((type === 'crash' ? 0.65 : 0.45) * v, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+        osc.connect(g); g.connect(this.sfxGain);
+        osc.start(t); osc.stop(t + 0.27);
+      } else if (type === 'ding') {
+        // Elevator / Boss door telegraph chime
+        this._synthTone(1046.5, t, 0.35, 'sine', 0.32, this.sfxGain, 5000);
+        this._synthTone(1318.5, t + 0.12, 0.45, 'sine', 0.26, this.sfxGain, 5000);
+      } else if (type === 'door') {
+        this._synthTone(190, t, 0.08, 'square', 0.22, this.sfxGain, 900);
+        this._synthTone(130, t + 0.07, 0.12, 'triangle', 0.26, this.sfxGain, 700);
+      } else if (type === 'type') {
+        this._synthTone(950 + Math.random() * 350, t, 0.025, 'square', 0.06, this.sfxGain, 3000);
+      } else if (type === 'fired') {
+        this._synthTone(196, t, 0.25, 'sawtooth', 0.38, this.sfxGain, 1200);
+        this._synthTone(138.6, t + 0.18, 0.48, 'sawtooth', 0.42, this.sfxGain, 900);
+      } else if (type === 'win') {
+        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
+          this._synthTone(f, t + i * 0.09, 0.35, 'triangle', 0.28, this.sfxGain, 4500);
+        });
+      }
+    }
+  }
+
+  /* =========================================================================
+     3. PROCEDURAL HIGH-RES TEXTURES (WOOD, CARPET, CEILING LED, FACES)
+     ========================================================================= */
+  function makeCarpetTexture() {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 512;
+    const g = c.getContext('2d');
+    g.fillStyle = '#334155';
+    g.fillRect(0, 0, 512, 512);
+    // Subtle corporate carpet tiles
+    for (let y = 0; y < 512; y += 128) {
+      for (let x = 0; x < 512; x += 128) {
+        g.fillStyle = ((x / 128 + y / 128) % 2 === 0) ? '#38475c' : '#313f52';
+        g.fillRect(x + 2, y + 2, 124, 124);
+      }
+    }
+    g.fillStyle = 'rgba(255,255,255,0.035)';
+    for (let i = 0; i < 1800; i++) {
+      g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(9, 8);
+    return tex;
+  }
+
+  function makeWoodTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#d4a373';
+    g.fillRect(0, 0, 256, 256);
+    g.strokeStyle = 'rgba(120, 74, 34, 0.22)';
+    g.lineWidth = 2;
+    for (let y = 0; y < 256; y += 7) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.bezierCurveTo(85, y + (Math.random() - 0.5) * 4, 170, y + (Math.random() - 0.5) * 4, 256, y);
+      g.stroke();
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
+  function makeScreenTexture() {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 160;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f8fafc';
+    g.fillRect(0, 0, 256, 160);
+    g.fillStyle = '#16a34a';
+    g.fillRect(0, 0, 256, 22);
+    // Fake spreadsheet grid
+    g.strokeStyle = '#cbd5e1';
+    g.lineWidth = 1;
+    for (let x = 0; x < 256; x += 32) { g.beginPath(); g.moveTo(x, 22); g.lineTo(x, 160); g.stroke(); }
+    for (let y = 22; y < 160; y += 18) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }
+    // Mini bar chart
+    const cols = ['#3b82f6', '#f97316', '#10b981', '#ec4899'];
+    for (let i = 0; i < 4; i++) {
+      g.fillStyle = cols[i];
+      g.fillRect(156 + i * 20, 120 - (i + 1) * 16, 14, (i + 1) * 16);
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
+  function makeFaceTexture(mood = 'normal', isBoss = false) {
+    const c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = isBoss ? '#f3c6a5' : '#fbd3b6';
+    g.fillRect(0, 0, 256, 256);
+
+    // Soft blush
+    g.fillStyle = 'rgba(244, 114, 182, 0.22)';
+    g.beginPath(); g.ellipse(76, 148, 18, 10, 0, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.ellipse(180, 148, 18, 10, 0, 0, Math.PI * 2); g.fill();
+
+    g.strokeStyle = '#1e1b18';
+    g.fillStyle = '#1e1b18';
+    g.lineWidth = 6;
+    g.lineCap = 'round';
+
+    if (mood === 'ko') {
+      // Dizzy X eyes
+      [[88, 118], [168, 118]].forEach(([x, y]) => {
+        g.beginPath(); g.moveTo(x - 14, y - 14); g.lineTo(x + 14, y + 14); g.stroke();
+        g.beginPath(); g.moveTo(x + 14, y - 14); g.lineTo(x - 14, y + 14); g.stroke();
+      });
+      g.beginPath(); g.arc(128, 174, 16, 0, Math.PI * 2); g.stroke();
+    } else if (mood === 'wild') {
+      // Manic party grin
+      g.beginPath(); g.arc(88, 118, 11, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(168, 118, 11, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#fff';
+      g.beginPath(); g.arc(92, 114, 4, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(172, 114, 4, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#dc2626';
+      g.beginPath(); g.arc(128, 158, 26, 0, Math.PI); g.fill();
+      g.fillStyle = '#fff';
+      g.fillRect(106, 158, 44, 9);
+    } else if (mood === 'panic') {
+      // Terrified sweat
+      g.fillStyle = '#fff';
+      g.beginPath(); g.arc(88, 118, 16, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.beginPath(); g.arc(168, 118, 16, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = '#1e1b18';
+      g.beginPath(); g.arc(88, 118, 5, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(168, 118, 5, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(128, 172, 14, 20, 0, 0, Math.PI * 2); g.stroke();
+      // Sweat drop
+      g.fillStyle = '#38bdf8';
+      g.beginPath(); g.arc(204, 94, 9, 0, Math.PI * 2); g.fill();
+    } else if (mood === 'work') {
+      // Deadpan serious worker
+      g.beginPath(); g.moveTo(74, 118); g.lineTo(104, 118); g.stroke();
+      g.beginPath(); g.moveTo(152, 118); g.lineTo(182, 118); g.stroke();
+      g.beginPath(); g.moveTo(112, 166); g.lineTo(144, 166); g.stroke();
+    } else if (isBoss) {
+      // Stern Boss with thick eyebrows & mustache
+      g.lineWidth = 8;
+      g.beginPath(); g.moveTo(68, 96); g.lineTo(106, 108); g.stroke();
+      g.beginPath(); g.moveTo(188, 96); g.lineTo(150, 108); g.stroke();
+      g.beginPath(); g.arc(88, 122, 9, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(168, 122, 9, 0, Math.PI * 2); g.fill();
+      // Mustache
+      g.fillStyle = '#334155';
+      g.beginPath(); g.ellipse(128, 158, 30, 10, 0, 0, Math.PI * 2); g.fill();
+    } else {
+      g.beginPath(); g.arc(88, 118, 9, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(168, 118, 9, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.arc(128, 158, 16, 0.1 * Math.PI, 0.9 * Math.PI); g.stroke();
+    }
+    return new THREE.CanvasTexture(c);
+  }
+
+  /* =========================================================================
+     4. SCULPTED 3D CHARACTER RIG (LatheGeometry Anatomical Torso + Hair)
+     ========================================================================= */
+  const SHARED_FACE_TEX = {
+    normal: makeFaceTexture('normal', false),
+    wild:   makeFaceTexture('wild', false),
+    panic:  makeFaceTexture('panic', false),
+    work:   makeFaceTexture('work', false),
+    ko:     makeFaceTexture('ko', false),
+    boss:   makeFaceTexture('boss', true)
+  };
+
+  function createCharacterRig(profile, isBoss = false) {
+    const root = new THREE.Group();
+    const scale = isBoss ? 1.15 : (profile.gender === 'F' ? 0.95 : 1.0);
+    root.scale.setScalar(scale);
+
+    // Sculpted anatomical torso via LatheGeometry (NO cylinder bodies)
+    const torsoPts = profile.gender === 'F'
+      ? [new THREE.Vector2(0.01, 0), new THREE.Vector2(0.18, 0.03), new THREE.Vector2(0.15, 0.22), new THREE.Vector2(0.19, 0.44), new THREE.Vector2(0.15, 0.56), new THREE.Vector2(0.07, 0.60)]
+      : [new THREE.Vector2(0.01, 0), new THREE.Vector2(0.19, 0.03), new THREE.Vector2(0.18, 0.20), new THREE.Vector2(0.24, 0.48), new THREE.Vector2(0.19, 0.58), new THREE.Vector2(0.08, 0.62)];
+    const torsoGeo = new THREE.LatheGeometry(torsoPts, 16);
+    const torsoMat = new THREE.MeshStandardMaterial({
+      color: isBoss ? 0x1e293b : profile.shirtCol,
+      roughness: 0.62, metalness: 0.05
+    });
+    const torso = new THREE.Mesh(torsoGeo, torsoMat);
+    torso.position.y = 0.72;
+    torso.castShadow = true;
+    root.add(torso);
+
+    // Tie / Lanyard
+    const tie = new THREE.Mesh(
+      new THREE.BoxGeometry(0.06, 0.30, 0.04),
+      new THREE.MeshStandardMaterial({ color: isBoss ? 0xdc2626 : profile.tieCol, roughness: 0.5 })
+    );
+    tie.position.set(0, 1.06, 0.19);
+    root.add(tie);
+
+    // Head with dynamic expression face texture
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.48, 0);
+    const faceMat = new THREE.MeshStandardMaterial({
+      map: isBoss ? SHARED_FACE_TEX.boss : SHARED_FACE_TEX.normal,
+      roughness: 0.55
+    });
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.20, 18, 16), faceMat);
+    head.rotation.y = -Math.PI / 2;
+    head.castShadow = true;
+    headGroup.add(head);
+
+    // Natural layered hairstyles
+    const hairMat = new THREE.MeshStandardMaterial({ color: isBoss ? 0x475569 : profile.hairCol, roughness: 0.72 });
+    if (isBoss) {
+      // Slicked-back executive side hair
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.205, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.48), hairMat);
+      cap.position.y = 0.03;
+      headGroup.add(cap);
+    } else {
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(0.212, 14, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+      crown.position.y = 0.02;
+      headGroup.add(crown);
+      if (profile.hair === 'ponytail') {
+        const tail = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.34, 10), hairMat);
+        tail.position.set(0, 0.04, -0.22);
+        tail.rotation.x = -0.65;
+        headGroup.add(tail);
+      } else if (profile.hair === 'buns') {
+        [-0.17, 0.17].forEach(bx => {
+          const bun = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 10), hairMat);
+          bun.position.set(bx, 0.16, -0.05);
+          headGroup.add(bun);
+        });
+      } else if (profile.hair === 'bob' || profile.hair === 'long') {
+        const len = profile.hair === 'long' ? 0.36 : 0.20;
+        const back = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.21, len, 12, 1, false, Math.PI * 0.65, Math.PI * 1.7), hairMat);
+        back.position.set(0, -len * 0.32, -0.02);
+        headGroup.add(back);
+      }
+    }
+    root.add(headGroup);
+
+    // Arms (articulated shoulders)
+    const skinMat = new THREE.MeshStandardMaterial({ color: isBoss ? 0xf3c6a5 : 0xfbd3b6, roughness: 0.6 });
+    const sleeveMat = torsoMat;
+    function makeArm(side) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * (profile.gender === 'F' ? 0.22 : 0.25), 1.24, 0);
+      const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.054, 0.28, 10), sleeveMat);
+      upper.position.y = -0.14;
+      upper.castShadow = true;
+      pivot.add(upper);
+      const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.044, 0.24, 10), skinMat);
+      fore.position.y = -0.38;
+      pivot.add(fore);
+      return pivot;
+    }
+    const leftArm = makeArm(-1);
+    const rightArm = makeArm(1);
+    root.add(leftArm, rightArm);
+
+    // Held Item Anchor (overhead / right-hand ready)
+    const holdAnchor = new THREE.Group();
+    holdAnchor.position.set(0, 1.76, 0.26);
+    root.add(holdAnchor);
+
+    // Legs (articulated hips)
+    const legMat = new THREE.MeshStandardMaterial({ color: isBoss ? 0x0f172a : profile.pantsCol, roughness: 0.7 });
+    const shoeMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4 });
+    function makeLeg(side) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.11, 0.74, 0);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.058, 0.66, 10), legMat);
+      leg.position.y = -0.33;
+      leg.castShadow = true;
+      pivot.add(leg);
+      const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.20), shoeMat);
+      shoe.position.set(0, -0.68, 0.04);
+      pivot.add(shoe);
+      return pivot;
+    }
+    const leftLeg = makeLeg(-1);
+    const rightLeg = makeLeg(1);
+    root.add(leftLeg, rightLeg);
+
+    // Dizzy stars ring (hidden until KO)
+    const starGroup = new THREE.Group();
+    starGroup.position.set(0, 1.82, 0);
+    starGroup.visible = false;
+    const starMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+    for (let i = 0; i < 3; i++) {
+      const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), starMat);
+      const a = (i / 3) * Math.PI * 2;
+      st.position.set(Math.cos(a) * 0.26, 0, Math.sin(a) * 0.26);
+      starGroup.add(st);
+    }
+    root.add(starGroup);
+
+    return {
+      root, headGroup, faceMat, leftArm, rightArm, leftLeg, rightLeg, holdAnchor, starGroup,
+      setMood(m) {
+        const tex = isBoss ? SHARED_FACE_TEX.boss : (SHARED_FACE_TEX[m] || SHARED_FACE_TEX.normal);
+        if (faceMat.map !== tex) {
+          faceMat.map = tex;
+          faceMat.needsUpdate = true;
+        }
+      }
+    };
+  }
+
+  /* =========================================================================
+     5. 3D OFFICE ITEM MESH BUILDER (8 DISTINCT STATIONERY & FURNITURE TYPES)
+     ========================================================================= */
+  const SHARED_WOOD_TEX = makeWoodTexture();
+  const SHARED_PARTICLE_GEO = new THREE.BoxGeometry(0.11, 0.11, 0.11);
+  const PARTICLE_MAT_CACHE = new Map();
+  function getParticleMat(color) {
+    if (!PARTICLE_MAT_CACHE.has(color)) {
+      PARTICLE_MAT_CACHE.set(color, new THREE.MeshBasicMaterial({ color }));
+    }
+    return PARTICLE_MAT_CACHE.get(color);
+  }
+  const SHARED_TEXTURES = new Set([SHARED_WOOD_TEX, ...Object.values(SHARED_FACE_TEX)]);
+  function disposeObject3D(obj) {
+    if (!obj) return;
+    obj.traverse(o => {
+      if (o.isMesh) {
+        if (o.geometry && o.geometry !== SHARED_PARTICLE_GEO) o.geometry.dispose();
+        if (o.material) {
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          mats.forEach(m => {
+            if (!PARTICLE_MAT_CACHE.has(m.color && m.color.getHex ? m.color.getHex() : -1) || m !== PARTICLE_MAT_CACHE.get(m.color.getHex())) {
+              if (m.map && !SHARED_TEXTURES.has(m.map) && m.map !== SHARED_SCREEN_TEX) m.map.dispose();
+              m.dispose();
+            }
+          });
+        }
+      }
+    });
+  }
+  const SHARED_SCREEN_TEX = makeScreenTexture();
+
+  function createItemMesh(typeKey) {
+    const g = new THREE.Group();
+    if (typeKey === 'mug') {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.10, 0.22, 12), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.25 }));
+      const coffee = new THREE.Mesh(new THREE.CircleGeometry(0.095, 10), new THREE.MeshBasicMaterial({ color: 0x451a03 }));
+      coffee.rotation.x = -Math.PI / 2; coffee.position.y = 0.09;
+      const handle = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.02, 6, 10), new THREE.MeshStandardMaterial({ color: 0x38bdf8 }));
+      handle.position.set(0.11, 0, 0);
+      g.add(body, coffee, handle);
+    } else if (typeKey === 'folder') {
+      const cover = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, 0.30), new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.5 }));
+      const paper = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.04, 0.27), new THREE.MeshStandardMaterial({ color: 0xf8fafc }));
+      paper.position.x = 0.02;
+      g.add(cover, paper);
+    } else if (typeKey === 'book') {
+      const book = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.10, 0.25), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.55 }));
+      const pages = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.07, 0.23), new THREE.MeshStandardMaterial({ color: 0xfef9c3 }));
+      pages.position.x = 0.015;
+      g.add(book, pages);
+    } else if (typeKey === 'trash') {
+      const bin = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 0.44, 12, 1, false), new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.45, metalness: 0.3 }));
+      const paperBall = new THREE.Mesh(new THREE.DodecahedronGeometry(0.10, 0), new THREE.MeshStandardMaterial({ color: 0xf1f5f9 }));
+      paperBall.position.set(0.04, 0.20, 0);
+      g.add(bin, paperBall);
+    } else if (typeKey === 'monitor') {
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.46, 0.07), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.35 }));
+      frame.position.y = 0.32;
+      const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.38), new THREE.MeshBasicMaterial({ map: SHARED_SCREEN_TEX }));
+      scr.position.set(0, 0.32, 0.038);
+      const stand = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.16, 0.08), new THREE.MeshStandardMaterial({ color: 0x475569 }));
+      stand.position.y = 0.08;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.03, 0.20), new THREE.MeshStandardMaterial({ color: 0x334155 }));
+      g.add(frame, scr, stand, base);
+    } else if (typeKey === 'pc') {
+      const tower = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.56, 0.52), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.4 }));
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.02), new THREE.MeshBasicMaterial({ color: 0x22d3ee }));
+      led.position.set(0.08, 0, 0.262);
+      g.add(tower, led);
+    } else if (typeKey === 'chair') {
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.09, 0.54), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.7 }));
+      seat.position.y = 0.46;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.56, 0.08), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 }));
+      back.position.set(0, 0.76, -0.24);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.40, 8), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6 }));
+      post.position.y = 0.24;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.30, 0.06, 5), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+      base.position.y = 0.05;
+      g.add(seat, back, post, base);
+    } else if (typeKey === 'desk') {
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.08, 0.78), new THREE.MeshStandardMaterial({ map: SHARED_WOOD_TEX, roughness: 0.55 }));
+      top.position.y = 0.74;
+      const legMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.4, roughness: 0.5 });
+      [[-0.64, -0.32], [0.64, -0.32], [-0.64, 0.32], [0.64, 0.32]].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.74, 0.06), legMat);
+        leg.position.set(lx, 0.37, lz);
+        g.add(leg);
+      });
+      g.add(top);
+    }
+    g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    return g;
+  }
+
+  /* =========================================================================
+     6. MAIN GAME ENGINE
+     ========================================================================= */
+  const BOUNDS = { minX: -11.6, maxX: 11.6, minZ: -5.4, maxZ: 9.6 };
+  const BOSS_OFFICE_DOOR_Z = -6.0;
+  const RESTROOM_POS = { x: -12.0, z: -2.8 };
+  const ELEVATOR_POS = { x: 12.0, z: -2.8 };
+
+  class OfficeChaosGame {
+    constructor() {
+      this.canvas = document.getElementById('game-canvas');
+      this.audio = new OfficeAudioEngine();
+
+      // Renderer — High-Res crisp rendering for iPhone Retina
+      this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance' });
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure = 1.08;
+
+      this.scene = new THREE.Scene();
+      this.scene.background = new THREE.Color(0x111827);
+      this.scene.fog = new THREE.Fog(0x111827, 24, 48);
+
+      this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 90);
+      this.camera.position.set(0, 10.5, 16.5);
+
+      // Game State
+      this.running = false;
+      this.stageIdx = 0;
+      this.timeLeft = 70;
+      this.score = 0;
+      this.koCount = 0;
+      this.itemsSmashed = 0;
+      this.coworkersFired = 0;
+      this.combo = 0;
+      this.comboTimer = 0;
+      this.hitStop = 0;
+      this.shakeMag = 0;
+      this.clockTime = 0;
+      this.typingSfxTimer = 0;
+
+      // Dynamic Lighting State
+      this.partyLightMode = 0; // 0: Strobe, 1: Crossing Neon, 2: Crossing Spotlights
+      this.isPartyVisuals = true;
+
+      // Collections
+      this.workstations = [];
+      this.worldItems = [];     // Pickupable office items
+      this.projectiles = [];    // Active flying physics items
+      this.particles = [];      // Impact sparks, paper, splash
+      this.coworkers = [];
+      this.deskColliders = [];  // AABB colliders for static workstations
+
+      // Input State (Multitouch pointerId isolation + keyboard)
+      this.joyPointerId = null;
+      this.throwPtr = null;
+      this.sitPtr = null;
+      this.joyOrigin = { x: 0, y: 0 };
+      this.moveInput = { x: 0, z: 0 };
+      this.keys = {};
+      this.charging = false;
+      this.chargeVal = 0;
+      this.sitHeld = false;
+
+      // Build Scene, Lights, Office, Entities
+      this._buildLighting();
+      this._buildOfficeEnvironment();
+      this._buildAimArc();
+      this._buildPlayer();
+      this._buildBoss();
+      this._bindUI();
+      this._bindControls();
+
+      window.addEventListener('resize', () => this._onResize());
+      this._lastFrame = performance.now();
+      this._rafId = requestAnimationFrame((t) => this._loop(t));
+    }
+
+    _onResize() {
+      const w = window.innerWidth, h = window.innerHeight;
+      this.camera.aspect = w / h;
+      this.camera.updateProjectionMatrix();
+      this.renderer.setSize(w, h);
+    }
+
+    /* ---------------- LIGHTING SYSTEM ---------------- */
+    _buildLighting() {
+      // Base Office Flat LED Lighting (Normal Corporate Mode)
+      this.hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x334155, 0.88);
+      this.scene.add(this.hemiLight);
+
+      this.dirLight = new THREE.DirectionalLight(0xffffff, 0.92);
+      this.dirLight.position.set(8, 18, 10);
+      this.dirLight.castShadow = true;
+      this.dirLight.shadow.mapSize.set(1024, 1024);
+      this.dirLight.shadow.camera.left = -15;
+      this.dirLight.shadow.camera.right = 15;
+      this.dirLight.shadow.camera.top = 15;
+      this.dirLight.shadow.camera.bottom = -15;
+      this.scene.add(this.dirLight);
+
+      // Party Chaos Lighting Rig (Hidden immediately when Boss enters public area!)
+      this.partyGroup = new THREE.Group();
+      this.scene.add(this.partyGroup);
+
+      this.partyPointA = new THREE.PointLight(0xec4899, 2.4, 24);
+      this.partyPointA.position.set(-6, 5.2, 2);
+      this.partyPointB = new THREE.PointLight(0x06b6d4, 2.4, 24);
+      this.partyPointB.position.set(6, 5.2, 2);
+      this.partyPointC = new THREE.PointLight(0xfacc15, 1.8, 22);
+      this.partyPointC.position.set(0, 5.4, -2);
+      this.partyGroup.add(this.partyPointA, this.partyPointB, this.partyPointC);
+
+      // Crossing Volumetric Spotlight Cones
+      this.spotCones = [];
+      const coneColors = [0xf43f5e, 0x22d3ee, 0xa855f7, 0xfacc15];
+      for (let i = 0; i < 4; i++) {
+        const pivot = new THREE.Group();
+        pivot.position.set((i % 2 === 0 ? -9.5 : 9.5), 5.6, i < 2 ? -3.5 : 5.5);
+        const coneGeo = new THREE.ConeGeometry(2.6, 8.5, 16, 1, true);
+        coneGeo.translate(0, -4.25, 0);
+        const coneMat = new THREE.MeshBasicMaterial({
+          color: coneColors[i],
+          transparent: true,
+          opacity: 0.16,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending
+        });
+        const cone = new THREE.Mesh(coneGeo, coneMat);
+        pivot.add(cone);
+        this.partyGroup.add(pivot);
+        this.spotCones.push({ pivot, mat: coneMat, phase: i * 1.57 });
+      }
+
+      // Crossing Neon Laser Beams
+      this.neonBeams = [];
+      const beamColors = [0xff2a85, 0x00f0ff, 0xa855f7, 0x39ff14];
+      for (let i = 0; i < 4; i++) {
+        const beamGeo = new THREE.CylinderGeometry(0.05, 0.05, 22, 8);
+        beamGeo.rotateZ(Math.PI / 2);
+        const beamMat = new THREE.MeshBasicMaterial({
+          color: beamColors[i],
+          transparent: true,
+          opacity: 0.72,
+          blending: THREE.AdditiveBlending
+        });
+        const beam = new THREE.Mesh(beamGeo, beamMat);
+        beam.position.set(0, 4.4 + (i % 2) * 0.4, -1 + i * 2);
+        this.partyGroup.add(beam);
+        this.neonBeams.push({ mesh: beam, mat: beamMat, idx: i });
+      }
+    }
+
+    _setVisualLightingMode(partyOn, cycleStyle = false) {
+      if (cycleStyle && partyOn) {
+        this.partyLightMode = (this.partyLightMode + 1) % 3;
+      }
+      this.isPartyVisuals = partyOn;
+      this.partyGroup.visible = partyOn;
+
+      if (partyOn) {
+        // Vibrant club ambiance (eye-friendly dark slate + glowing neon)
+        this.scene.background.setHex(0x0d1021);
+        this.scene.fog.color.setHex(0x0d1021);
+        this.hemiLight.intensity = 0.44;
+        this.dirLight.intensity = 0.38;
+        if (this.ledPanelMat) this.ledPanelMat.emissiveIntensity = 0.18;
+      } else {
+        // INSTANT flat white corporate office LED panels!
+        this.scene.background.setHex(0xdbe4ef);
+        this.scene.fog.color.setHex(0xdbe4ef);
+        this.hemiLight.intensity = 1.02;
+        this.dirLight.intensity = 0.96;
+        if (this.ledPanelMat) {
+          this.ledPanelMat.color.setHex(0xffffff);
+          this.ledPanelMat.emissive.setHex(0xf1f5f9);
+          this.ledPanelMat.emissiveIntensity = 0.95;
+        }
+      }
+    }
+
+    /* ---------------- HUGE CORPORATE OFFICE ENVIRONMENT ---------------- */
+    _buildOfficeEnvironment() {
+      // Floor
+      const floor = new THREE.Mesh(
+        new THREE.PlaneGeometry(26, 24),
+        new THREE.MeshStandardMaterial({ map: makeCarpetTexture(), roughness: 0.88 })
+      );
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(0, 0, 0.5);
+      floor.receiveShadow = true;
+      this.scene.add(floor);
+
+      // Walls
+      const wallMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(26, 5.8, 0.4), wallMat);
+      backWall.position.set(0, 2.9, -11.2);
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.8, 24), wallMat);
+      leftWall.position.set(-12.8, 2.9, 0.5);
+      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5.8, 24), wallMat);
+      rightWall.position.set(12.8, 2.9, 0.5);
+      this.scene.add(backWall, leftWall, rightWall);
+
+      // Ceiling Flat LED Panel Grid (visible cues when switching back to normal office!)
+      this.ledPanelMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xe2e8f0,
+        emissiveIntensity: 0.9,
+        roughness: 0.3
+      });
+      for (let gx = -8; gx <= 8; gx += 4) {
+        for (let gz = -4; gz <= 8; gz += 4) {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 1.1), this.ledPanelMat);
+          panel.position.set(gx, 5.72, gz);
+          this.scene.add(panel);
+        }
+      }
+
+      // Boss's Private Glass Office (North Center: Z -11 to -6)
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xbae6fd, transparent: true, opacity: 0.28, roughness: 0.1, metalness: 0.1
+      });
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5, roughness: 0.4 });
+
+      // Boss office carpet (executive burgundy)
+      const bossRug = new THREE.Mesh(
+        new THREE.PlaneGeometry(10.5, 4.8),
+        new THREE.MeshStandardMaterial({ color: 0x4c1d2e, roughness: 0.9 })
+      );
+      bossRug.rotation.x = -Math.PI / 2;
+      bossRug.position.set(0, 0.015, -8.6);
+      this.scene.add(bossRug);
+
+      // Glass partitions left & right of Boss door
+      [-3.4, 3.4].forEach(px => {
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(4.0, 3.8, 0.12), glassMat);
+        glass.position.set(px, 1.9, BOSS_OFFICE_DOOR_Z);
+        const topBar = new THREE.Mesh(new THREE.BoxGeometry(4.1, 0.14, 0.18), frameMat);
+        topBar.position.set(px, 3.82, BOSS_OFFICE_DOOR_Z);
+        this.scene.add(glass, topBar);
+      });
+      // Boss Office Side Glass Walls
+      [-5.4, 5.4].forEach(sx => {
+        const sGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, 3.8, 5.0), glassMat);
+        sGlass.position.set(sx, 1.9, -8.5);
+        this.scene.add(sGlass);
+      });
+
+      // Swinging Boss Glass Door (animated on open/close telegraph!)
+      this.bossDoorPivot = new THREE.Group();
+      this.bossDoorPivot.position.set(-1.35, 0, BOSS_OFFICE_DOOR_Z);
+      const bossDoorLeaf = new THREE.Mesh(new THREE.BoxGeometry(2.65, 3.5, 0.10), new THREE.MeshPhysicalMaterial({
+        color: 0x93c5fd, transparent: true, opacity: 0.46, roughness: 0.15
+      }));
+      bossDoorLeaf.position.set(1.32, 1.75, 0);
+      const doorHandle = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.55, 0.18), new THREE.MeshStandardMaterial({ color: 0xfbbf24, metalness: 0.8 }));
+      doorHandle.position.set(2.4, 1.45, 0);
+      this.bossDoorPivot.add(bossDoorLeaf, doorHandle);
+      this.scene.add(this.bossDoorPivot);
+
+      // Boss Executive Desk + Computer + High-Back Leather Chair inside private office
+      const bossDesk = createItemMesh('desk');
+      bossDesk.scale.set(1.55, 1.05, 1.25);
+      bossDesk.position.set(0, 0, -9.2);
+      this.scene.add(bossDesk);
+
+      const bossMon = createItemMesh('monitor');
+      bossMon.position.set(0, 0.82, -9.02);
+      bossMon.rotation.y = Math.PI; // Faces Boss sitting at Z=-9.95
+      this.scene.add(bossMon);
+
+      const bossKb = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.03, 0.16), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+      bossKb.position.set(0, 0.835, -9.36);
+      this.scene.add(bossKb);
+
+      const bossChair = createItemMesh('chair');
+      bossChair.scale.set(1.22, 1.25, 1.22);
+      bossChair.position.set(0, 0, -10.02);
+      bossChair.rotation.y = 0; // Facing south toward desk & public office
+      this.scene.add(bossChair);
+
+      // Executive Bookshelf (West-Back Wall of Boss Office)
+      const shelfGroup = new THREE.Group();
+      shelfGroup.position.set(-3.7, 0, -10.65);
+      const darkWood = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.55 });
+      const shelfBack = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.7, 0.12), darkWood);
+      shelfBack.position.set(0, 1.35, -0.18);
+      const shelfL = new THREE.Mesh(new THREE.BoxGeometry(0.10, 2.7, 0.44), darkWood);
+      shelfL.position.set(-1.0, 1.35, 0);
+      const shelfR = new THREE.Mesh(new THREE.BoxGeometry(0.10, 2.7, 0.44), darkWood);
+      shelfR.position.set(1.0, 1.35, 0);
+      shelfGroup.add(shelfBack, shelfL, shelfR);
+      const bookCols = [0xdc2626, 0x2563eb, 0x16a34a, 0xd97706, 0x7c3aed, 0x0f172a, 0xe11d48];
+      for (let sy = 0; sy < 5; sy++) {
+        const py = 0.18 + sy * 0.62;
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(2.04, 0.06, 0.44), darkWood);
+        plank.position.set(0, py, 0);
+        shelfGroup.add(plank);
+        if (sy < 4) {
+          for (let bx = -0.78; bx <= 0.78; bx += 0.19) {
+            if (sy === 3 && Math.abs(bx) < 0.22) continue; // Space for trophy
+            const bh = 0.28 + ((Math.abs(Math.round(bx * 10)) + sy) % 3) * 0.06;
+            const bk = new THREE.Mesh(
+              new THREE.BoxGeometry(0.14, bh, 0.26),
+              new THREE.MeshStandardMaterial({ color: bookCols[(sy * 5 + Math.abs(Math.round(bx * 10))) % bookCols.length], roughness: 0.6 })
+            );
+            bk.position.set(bx, py + 0.03 + bh * 0.5, 0.02);
+            shelfGroup.add(bk);
+          }
+        }
+      }
+      // Golden executive trophy on top shelf
+      const trophy = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.07, 0.26, 10), new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.75, roughness: 0.2 }));
+      trophy.position.set(0, 2.20, 0.02);
+      shelfGroup.add(trophy);
+      this.scene.add(shelfGroup);
+
+      // Sculpted Ceramic Vase with Flowers (East-Back Corner of Boss Office)
+      const vaseGroup = new THREE.Group();
+      vaseGroup.position.set(4.35, 0, -10.35);
+      const ped = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.72, 0.68), darkWood);
+      ped.position.y = 0.36;
+      const vasePts = [
+        new THREE.Vector2(0.01, 0), new THREE.Vector2(0.15, 0.02), new THREE.Vector2(0.24, 0.22),
+        new THREE.Vector2(0.22, 0.44), new THREE.Vector2(0.10, 0.60), new THREE.Vector2(0.14, 0.72)
+      ];
+      const vase = new THREE.Mesh(
+        new THREE.LatheGeometry(vasePts, 18),
+        new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.18, metalness: 0.12 })
+      );
+      vase.position.y = 0.72;
+      const flowerCols = [0xf43f5e, 0xfbbf24, 0xfb7185, 0xa855f7];
+      for (let f = 0; f < 5; f++) {
+        const ang = (f / 5) * Math.PI * 2;
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.42, 6), new THREE.MeshStandardMaterial({ color: 0x15803d }));
+        stem.position.set(Math.cos(ang) * 0.06, 1.56, Math.sin(ang) * 0.06);
+        stem.rotation.z = Math.cos(ang) * 0.22;
+        stem.rotation.x = Math.sin(ang) * 0.22;
+        const bloom = new THREE.Mesh(new THREE.DodecahedronGeometry(0.085, 0), new THREE.MeshStandardMaterial({ color: flowerCols[f % flowerCols.length], roughness: 0.4 }));
+        bloom.position.set(Math.cos(ang) * 0.13, 1.78 + (f % 2) * 0.06, Math.sin(ang) * 0.13);
+        vaseGroup.add(stem, bloom);
+      }
+      vaseGroup.add(ped, vase);
+      this.scene.add(vaseGroup);
+
+      // Executive Leather Sofa + Coffee Table (East Lounge inside Boss Office)
+      const sofaGroup = new THREE.Group();
+      sofaGroup.position.set(3.55, 0, -7.85);
+      sofaGroup.rotation.y = -Math.PI / 2;
+      const leatherMat = new THREE.MeshStandardMaterial({ color: 0x3b2314, roughness: 0.42, metalness: 0.08 });
+      const sofaBase = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.42, 0.82), leatherMat);
+      sofaBase.position.y = 0.24;
+      const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.56, 0.20), leatherMat);
+      sofaBack.position.set(0, 0.66, -0.32);
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.84), leatherMat);
+      armL.position.set(-0.92, 0.44, 0);
+      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.52, 0.84), leatherMat);
+      armR.position.set(0.92, 0.44, 0);
+      sofaGroup.add(sofaBase, sofaBack, armL, armR);
+      this.scene.add(sofaGroup);
+
+      const cTable = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 1.15), new THREE.MeshPhysicalMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.55, roughness: 0.1 }));
+      cTable.position.set(2.35, 0.44, -7.85);
+      const cTableBase = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.40, 0.85), new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.5 }));
+      cTableBase.position.set(2.35, 0.20, -7.85);
+      const bossCoffee = createItemMesh('mug');
+      bossCoffee.scale.setScalar(0.85);
+      bossCoffee.position.set(2.35, 0.56, -7.75);
+      this.scene.add(cTable, cTableBase, bossCoffee);
+
+      // Sign helper
+      const makeSign = (text, bg, fg = '#ffffff') => {
+        const c = document.createElement('canvas');
+        c.width = 256; c.height = 80;
+        const g = c.getContext('2d');
+        g.fillStyle = bg; g.fillRect(0, 0, 256, 80);
+        g.strokeStyle = 'rgba(255,255,255,0.4)'; g.lineWidth = 4; g.strokeRect(4, 4, 248, 72);
+        g.fillStyle = fg; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.fillText(text, 128, 42);
+        return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
+      };
+
+      const bossSign = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.72), makeSign('老闆辦公室', '#0f172a', '#fde047'));
+      bossSign.position.set(0, 4.25, BOSS_OFFICE_DOOR_Z + 0.12);
+      this.scene.add(bossSign);
+
+      // West Wall: Restroom Door (WC)
+      const wcDoor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.0, 1.7), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.4 }));
+      wcDoor.position.set(-12.55, 1.5, RESTROOM_POS.z);
+      const wcSign = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 0.55), makeSign('洗手間 WC', '#0369a1'));
+      wcSign.rotation.y = Math.PI / 2;
+      wcSign.position.set(-12.42, 3.45, RESTROOM_POS.z);
+      this.scene.add(wcDoor, wcSign);
+
+      // East Wall: Main Elevator / Exit Door
+      const elevDoor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.2, 2.2), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.25 }));
+      elevDoor.position.set(12.55, 1.6, ELEVATOR_POS.z);
+      const elevSign = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.55), makeSign('電梯 / 外出', '#334155', '#34d399'));
+      elevSign.rotation.y = -Math.PI / 2;
+      elevSign.position.set(12.42, 3.65, ELEVATOR_POS.z);
+      this.scene.add(elevDoor, elevSign);
+
+      // Potted Office Plants in corners
+      const potMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 });
+      const leafMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.7 });
+      [[-11.2, -5.0], [11.2, -5.0], [-11.2, 8.8], [11.2, 8.8]].forEach(([px, pz]) => {
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.28, 0.6, 10), potMat);
+        pot.position.set(px, 0.3, pz);
+        const bush = new THREE.Mesh(new THREE.DodecahedronGeometry(0.55, 1), leafMat);
+        bush.position.set(px, 1.05, pz);
+        this.scene.add(pot, bush);
+      });
+
+      // Build 15 Workstations (3 rows x 5 columns — Player owns center front-row seat!)
+      const colsX = [-8.4, -4.2, 0.0, 4.2, 8.4];
+      const rowsZ = [-2.2, 2.2, 6.6];
+      let wsIdx = 0;
+      for (let r = 0; r < rowsZ.length; r++) {
+        for (let c = 0; c < colsX.length; c++) {
+          const x = colsX[c];
+          const z = rowsZ[r];
+          const isPlayerDesk = (r === 2 && c === 2); // Center front-ish desk (0, 6.6)
+          const ws = {
+            id: wsIdx++,
+            x, z,
+            seatX: x,
+            seatZ: z + 0.78,
+            facingY: Math.PI, // Facing north (-Z) toward monitor & Boss office!
+            isPlayerDesk
+          };
+          this.workstations.push(ws);
+
+          // Static visual workstation desk + monitor + keyboard + chair
+          const deskMesh = createItemMesh('desk');
+          deskMesh.position.set(x, 0, z);
+          this.scene.add(deskMesh);
+
+          // Monitors, PC towers, mugs, folders, books & trash cans are spawned as real pickupable physical worldItems per stage!
+
+          const kb = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.025, 0.16), new THREE.MeshStandardMaterial({ color: 0x0f172a }));
+          kb.position.set(x, 0.795, z + 0.18);
+          this.scene.add(kb);
+
+          const chairMesh = createItemMesh('chair');
+          chairMesh.position.set(ws.seatX, 0, ws.seatZ);
+          chairMesh.rotation.y = Math.PI;
+          this.scene.add(chairMesh);
+
+          // Static desk AABB collider (allows smooth walking around aisles)
+          this.deskColliders.push({ minX: x - 0.82, maxX: x + 0.82, minZ: z - 0.48, maxZ: z + 0.48 });
+
+          // Player's Own Seat Glowing Floor Ring
+          if (isPlayerDesk) {
+            this.playerSeat = ws;
+            const ringGeo = new THREE.RingGeometry(0.75, 1.02, 32);
+            ringGeo.rotateX(-Math.PI / 2);
+            this.seatRingMat = new THREE.MeshBasicMaterial({ color: 0x34d399, transparent: true, opacity: 0.78, side: THREE.DoubleSide });
+            this.seatRing = new THREE.Mesh(ringGeo, this.seatRingMat);
+            this.seatRing.position.set(ws.seatX, 0.03, ws.seatZ);
+            this.scene.add(this.seatRing);
+          }
+        }
+      }
+
+      // Guide Arrow pointing back to Player's Seat when Boss warns/enters
+      const arrowShape = new THREE.ConeGeometry(0.28, 0.75, 6);
+      arrowShape.rotateX(Math.PI / 2);
+      this.seatArrow = new THREE.Mesh(arrowShape, new THREE.MeshBasicMaterial({ color: 0xfde047 }));
+      this.seatArrow.visible = false;
+      this.scene.add(this.seatArrow);
+    }
+
+    _buildAimArc() {
+      const pts = [];
+      for (let i = 0; i < 20; i++) pts.push(new THREE.Vector3());
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      this.aimLine = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.9 }));
+      this.aimLine.visible = false;
+      this.scene.add(this.aimLine);
+
+      const retGeo = new THREE.RingGeometry(0.32, 0.46, 20);
+      retGeo.rotateX(-Math.PI / 2);
+      this.aimReticle = new THREE.Mesh(retGeo, new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+      this.aimReticle.visible = false;
+      this.scene.add(this.aimReticle);
+
+      // Highlight ring showing nearest real physical item within pickup reach
+      const pickGeo = new THREE.RingGeometry(0.36, 0.50, 20);
+      pickGeo.rotateX(-Math.PI / 2);
+      this.pickupRing = new THREE.Mesh(pickGeo, new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+      this.pickupRing.visible = false;
+      this.scene.add(this.pickupRing);
+    }
+
+    _buildPlayer() {
+      const pProfile = { name: '我', gender: 'M', hair: 'textured', hairCol: 0x1e1b18, shirtCol: 0x38bdf8, tieCol: 0xfacc15, pantsCol: 0x0f172a };
+      this.player = {
+        rig: createCharacterRig(pProfile, false),
+        x: this.playerSeat.seatX,
+        z: this.playerSeat.seatZ,
+        vx: 0, vz: 0,
+        rotY: Math.PI,
+        state: 'FREE', // 'FREE' | 'SEATED' | 'STAGGER' | 'ELIMINATED'
+        staggerTimer: 0,
+        heldItem: null,
+        heldMesh: null,
+        throwAnim: 0,
+        walkCycle: 0
+      };
+      this.player.rig.root.position.set(this.player.x, 0, this.player.z);
+      this.scene.add(this.player.rig.root);
+    }
+
+    _buildBoss() {
+      const bProfile = { name: '老闆', gender: 'M', hair: 'parted', hairCol: 0x475569, shirtCol: 0x0f172a, tieCol: 0xdc2626, pantsCol: 0x0f172a };
+      this.boss = {
+        rig: createCharacterRig(bProfile, true),
+        x: 0, z: -8.2,
+        rotY: 0,
+        state: 'IN_OFFICE', // IN_OFFICE | TELEGRAPH_OUT | PATROL_PUBLIC | IN_RESTROOM | OUT_OF_OFFICE | TELEGRAPH_BACK
+        timer: 7.5,
+        destType: 'office', // 'office' | 'restroom' | 'out'
+        waypoints: [],
+        wpIdx: 0,
+        walkCycle: 0,
+        doorAngle: 0,
+        inPublic: false,
+        caughtTimer: 0,
+        officeActivity: 'WORK_PC', // WORK_PC | BROWSE_BOOKS | SOFA_COFFEE | PHONE_PACE
+        officeActTimer: 3.5,
+        stuckTimer: 0,
+        lastCheckX: 0,
+        lastCheckZ: -8.2
+      };
+      this.boss.rig.root.position.set(this.boss.x, 0, this.boss.z);
+      this.scene.add(this.boss.rig.root);
+    }
+
+    /* ---------------- STAGE SETUP & SPAWNING ---------------- */
+    startStage(idx) {
+      this.stageIdx = Math.max(0, Math.min(STAGES.length - 1, idx));
+      const cfg = STAGES[this.stageIdx];
+
+      this.audio.init();
+      this.running = true;
+      this.timeLeft = cfg.duration;
+      if (this.stageIdx === 0) this.score = 0;
+      this.koCount = 0;
+      this.itemsSmashed = 0;
+      this.coworkersFired = 0;
+      this.combo = 0;
+      this.comboTimer = 0;
+      this.hitStop = 0;
+      this.shakeMag = 0;
+      this.charging = false;
+      this.chargeVal = 0;
+      this.sitHeld = false;
+
+      // Clear previous projectiles, particles, worldItems, coworkers
+      this._clearDynamicObjects();
+
+      // Reset Player at their own desk (standing ready to wreak havoc)
+      this.player.x = this.playerSeat.seatX;
+      this.player.z = this.playerSeat.seatZ + 0.4;
+      this.player.vx = 0; this.player.vz = 0;
+      this.player.rotY = Math.PI;
+      this.player.state = 'FREE';
+      this.player.staggerTimer = 0;
+      this._setPlayerHeld(null);
+      this.player.rig.setMood('wild');
+
+      // Reset Boss inside private office doing his own executive tasks
+      this.boss.x = 0;
+      this.boss.z = -9.95;
+      this.boss.rotY = 0;
+      this.boss.state = 'IN_OFFICE';
+      this.boss.officeActivity = 'WORK_PC';
+      this.boss.officeActTimer = 3.2;
+      this.boss.timer = cfg.bossAwayMin + 1.5;
+      this.boss.inPublic = false;
+      this.boss.waypoints = [];
+      this.boss.wpIdx = 0;
+      this.boss.doorAngle = 0;
+      this.boss.caughtTimer = 0;
+      this.boss.stuckTimer = 0;
+      this.boss.lastCheckX = this.boss.x;
+      this.boss.lastCheckZ = this.boss.z;
+      this.boss.rig.root.visible = true;
+      this.boss.rig.root.position.set(this.boss.x, 0, this.boss.z);
+
+      // Spawn 14 Coworkers assigned to the other 14 workstations
+      const otherSeats = this.workstations.filter(w => !w.isPlayerDesk);
+      otherSeats.forEach((ws, i) => {
+        const prof = CAST_PROFILES[i % CAST_PROFILES.length];
+        const rig = createCharacterRig(prof, false);
+        const startX = ws.seatX + (Math.random() - 0.5) * 1.4;
+        const startZ = ws.seatZ + 0.35;
+        rig.root.position.set(startX, 0, startZ);
+        this.scene.add(rig.root);
+
+        this.coworkers.push({
+          id: i,
+          name: prof.name,
+          rig,
+          seat: ws,
+          x: startX, z: startZ,
+          vx: 0, vz: 0,
+          rotY: Math.random() * Math.PI * 2,
+          state: 'CHAOS', // 'CHAOS' | 'RUSH_SEAT' | 'SEATED' | 'KO' | 'FIRED'
+          koTimer: 0,
+          koFallAngle: 0,
+          koFallDir: 0,
+          throwCooldown: 1.5 + Math.random() * 2.8,
+          wanderX: startX,
+          wanderZ: startZ,
+          wanderTimer: 0.5 + Math.random() * 1.5,
+          walkCycle: Math.random() * 6,
+          slackerChance: Math.random() < 0.22,
+          heldItem: null,
+          heldMesh: null
+        });
+      });
+
+      // Reset ALL touch/keyboard pointers cleanly so Stage 2/3/4/5 NEVER lock buttons!
+      this._resetAllInputs();
+
+      // Populate Office with REAL physical items placed naturally on & around desks (conservation of matter!)
+      this._populateInitialOfficeItems();
+
+      // Start in Party Mode!
+      this._setVisualLightingMode(true, true);
+      this.audio.setMode('party', true);
+
+      // UI visibility
+      document.getElementById('home-screen').classList.add('hidden');
+      document.getElementById('home-top-audio').style.display = 'none';
+      document.getElementById('result-modal').classList.add('hidden');
+      document.getElementById('hud').style.display = 'flex';
+      document.getElementById('controls').style.display = 'block';
+
+      this._updateHUD();
+      this._showToast(`${cfg.day}開工！趁老闆不在狂砸同事！`);
+    }
+
+    _clearDynamicObjects() {
+      this.projectiles.forEach(p => { this.scene.remove(p.mesh); disposeObject3D(p.mesh); });
+      this.projectiles = [];
+      this.particles.forEach(p => this.scene.remove(p.mesh));
+      this.particles = [];
+      this.worldItems.forEach(w => { this.scene.remove(w.mesh); disposeObject3D(w.mesh); });
+      this.worldItems = [];
+      this.coworkers.forEach(c => { this.scene.remove(c.rig.root); disposeObject3D(c.rig.root); });
+      this.coworkers = [];
+    }
+
+    _placeOfficeItem(typeKey, x, y, z, rotY = 0) {
+      const cx = Math.max(BOUNDS.minX + 0.5, Math.min(BOUNDS.maxX - 0.5, x));
+      const cz = Math.max(BOUNDS.minZ + 0.5, Math.min(BOUNDS.maxZ - 0.5, z));
+      const mesh = createItemMesh(typeKey);
+      mesh.position.set(cx, y, cz);
+      mesh.rotation.y = rotY;
+      this.scene.add(mesh);
+      this.worldItems.push({ typeKey, mesh, x: cx, y, z: cz });
+    }
+
+    _populateInitialOfficeItems() {
+      // Place real physical office items naturally on & beside every workstation — ZERO thin-air spawning!
+      const deskExtras = ['mug', 'folder', 'book'];
+      this.workstations.forEach((ws, idx) => {
+        // 1. Real Computer Monitor sitting on every desk
+        this._placeOfficeItem('monitor', ws.x, 0.78, ws.z - 0.16, 0);
+        // 2. Real Stationery (mug / folder / book) on left & right corners of desk
+        const itemL = deskExtras[idx % 3];
+        const itemR = deskExtras[(idx + 1) % 3];
+        this._placeOfficeItem(itemL, ws.x - 0.48, 0.80, ws.z + 0.14, 0.3);
+        this._placeOfficeItem(itemR, ws.x + 0.48, 0.80, ws.z + 0.10, -0.4);
+        // 3. Real Trash Can or PC Tower beside the desk on the floor
+        if (idx % 2 === 0) {
+          this._placeOfficeItem('trash', ws.x + 0.96, 0.02, ws.z + 0.15, 0);
+        } else {
+          this._placeOfficeItem('pc', ws.x - 0.96, 0.02, ws.z - 0.05, 0);
+        }
+      });
+      // 4. Spare office chairs & movable side desks placed around the office perimeter/aisles
+      [[-10.4, 0.0], [10.4, 0.0], [-10.4, 4.4], [10.4, 4.4], [-2.1, -4.4], [2.1, -4.4]].forEach(([cx, cz]) => {
+        this._placeOfficeItem('chair', cx, 0.02, cz, Math.random() * Math.PI * 2);
+      });
+      [[-10.2, 7.6], [10.2, 7.6], [-6.3, -4.5], [6.3, -4.5]].forEach(([dx, dz]) => {
+        this._placeOfficeItem('desk', dx, 0.02, dz, 0);
+      });
+    }
+
+    _setPlayerHeld(typeKey) {
+      if (this.player.heldMesh) {
+        this.player.rig.holdAnchor.remove(this.player.heldMesh);
+        disposeObject3D(this.player.heldMesh);
+        this.player.heldMesh = null;
+      }
+      this.player.heldItem = typeKey;
+      const badge = document.getElementById('held-badge');
+      const btnThrow = document.getElementById('btn-throw');
+      if (typeKey) {
+        const m = createItemMesh(typeKey);
+        const s = typeKey === 'desk' ? 0.72 : (typeKey === 'chair' ? 0.8 : 0.95);
+        m.scale.setScalar(s);
+        this.player.rig.holdAnchor.add(m);
+        this.player.heldMesh = m;
+        badge.textContent = `手持：${ITEM_TYPES[typeKey].name}（按住「丟擲」蓄力！）`;
+        btnThrow.classList.remove('disabled');
+      } else {
+        badge.textContent = '手持：空手（靠近桌上或地上物品按「拿東西」）';
+        btnThrow.classList.add('disabled');
+      }
+    }
+
+    _findNearestWorldItem(x, z, maxDist = 2.6) {
+      let bestIdx = -1;
+      let bestD = maxDist;
+      for (let i = 0; i < this.worldItems.length; i++) {
+        const it = this.worldItems[i];
+        const d = Math.hypot(it.x - x, it.z - z);
+        if (d < bestD) { bestD = d; bestIdx = i; }
+      }
+      return bestIdx;
+    }
+
+    _grabNearestItem() {
+      if (this.player.state === 'SEATED') {
+        this.player.state = 'FREE';
+        this.player.rig.setMood(this.boss.inPublic ? 'panic' : 'wild');
+      }
+      if (this.player.state !== 'FREE') return false;
+      const bestIdx = this._findNearestWorldItem(this.player.x, this.player.z, 2.7);
+      if (bestIdx < 0) {
+        this._showToast('附近沒有物品！請靠近辦公桌或地上的東西再拿');
+        return false;
+      }
+      // If already holding an item, physically set the old item down on the floor (zero vanishing!)
+      const prevItem = this.player.heldItem;
+      const picked = this.worldItems.splice(bestIdx, 1)[0];
+      this.scene.remove(picked.mesh);
+      disposeObject3D(picked.mesh);
+      if (prevItem) {
+        this._placeOfficeItem(prevItem, this.player.x, 0.04, this.player.z, this.player.rotY);
+      }
+      this._setPlayerHeld(picked.typeKey);
+      this.audio.playSFX('paper', 0.55);
+      return true;
+    }
+
+    /* ---------------- THROW PHYSICS & 4x SUB-STEPPED SWEPT COLLISION ---------------- */
+    _launchProjectile(ownerType, ownerObj, typeKey, startX, startY, startZ, dirX, dirZ, power01) {
+      const spec = ITEM_TYPES[typeKey];
+      const spd = spec.speedMin + (spec.speedMax - spec.speedMin) * power01;
+      const pitchVy = (typeKey === 'desk' ? 6.8 : 5.2) + power01 * 3.8;
+
+      const mesh = createItemMesh(typeKey);
+      mesh.position.set(startX, startY, startZ);
+      this.scene.add(mesh);
+
+      this.projectiles.push({
+        ownerType, // 'player' | 'coworker'
+        ownerId: ownerObj ? ownerObj.id : -1,
+        typeKey,
+        spec,
+        mesh,
+        x: startX, y: startY, z: startZ,
+        vx: dirX * spd,
+        vy: pitchVy,
+        vz: dirZ * spd,
+        rotVx: (Math.random() - 0.5) * spec.spin * 1.4,
+        rotVy: spec.spin,
+        rotVz: (Math.random() - 0.5) * spec.spin,
+        bounces: 0,
+        activeHit: true,
+        settled: false,
+        life: 9.0
+      });
+
+      this.audio.playSFX('throw', Math.min(1, spec.mass * 0.35));
+
+      // Flying projectiles convert back to real floor worldItems upon landing (zero vanishing!)
+    }
+
+    _spawnImpactParticles(x, y, z, color, count = 10) {
+      const mat = getParticleMat(color);
+      for (let i = 0; i < count; i++) {
+        const mesh = new THREE.Mesh(SHARED_PARTICLE_GEO, mat);
+        mesh.position.set(x, y, z);
+        this.scene.add(mesh);
+        const a = Math.random() * Math.PI * 2;
+        const spd = 2.0 + Math.random() * 5.0;
+        this.particles.push({
+          mesh,
+          vx: Math.cos(a) * spd,
+          vy: 2.5 + Math.random() * 4.5,
+          vz: Math.sin(a) * spd,
+          life: 0.45 + Math.random() * 0.35
+        });
+      }
+      while (this.particles.length > 80) {
+        const old = this.particles.shift();
+        this.scene.remove(old.mesh);
+      }
+    }
+
+    _updateProjectiles(dt) {
+      const SUBSTEPS = 4;
+      const subDt = dt / SUBSTEPS;
+
+      for (let i = this.projectiles.length - 1; i >= 0; i--) {
+        const p = this.projectiles[i];
+        p.life -= dt;
+        if (p.settled || p.life <= 0) {
+          // Physically return landed projectile to the office floor as a real pickupable item!
+          const landX = p.x, landZ = p.z, landRot = p.mesh.rotation.y, landType = p.typeKey;
+          this.scene.remove(p.mesh);
+          disposeObject3D(p.mesh);
+          this.projectiles.splice(i, 1);
+          this._placeOfficeItem(landType, landX, 0.04, landZ, landRot);
+          continue;
+        }
+
+        for (let s = 0; s < SUBSTEPS; s++) {
+          p.vy -= p.spec.gravity * subDt;
+          p.x += p.vx * subDt;
+          p.y += p.vy * subDt;
+          p.z += p.vz * subDt;
+
+          // Wall bounce
+          if (p.x < BOUNDS.minX) { p.x = BOUNDS.minX; p.vx = -p.vx * 0.5; }
+          if (p.x > BOUNDS.maxX) { p.x = BOUNDS.maxX; p.vx = -p.vx * 0.5; }
+          if (p.z < BOUNDS.minZ) { p.z = BOUNDS.minZ; p.vz = -p.vz * 0.5; }
+          if (p.z > BOUNDS.maxZ) { p.z = BOUNDS.maxZ; p.vz = -p.vz * 0.5; }
+
+          // Desk tabletop & side collision physics
+          if (p.y < 0.86) {
+            for (let d = 0; d < this.deskColliders.length; d++) {
+              const c = this.deskColliders[d];
+              if (p.x > c.minX - 0.15 && p.x < c.maxX + 0.15 && p.z > c.minZ - 0.15 && p.z < c.maxZ + 0.15) {
+                if (p.y > 0.62 && p.vy < 0) {
+                  p.y = 0.86;
+                  p.vy = -p.vy * Math.max(0.28, p.spec.bounce);
+                  p.vx *= 0.82; p.vz *= 0.82;
+                } else {
+                  const penL = Math.abs(p.x - c.minX), penR = Math.abs(c.maxX - p.x);
+                  const penT = Math.abs(p.z - c.minZ), penB = Math.abs(c.maxZ - p.z);
+                  const m = Math.min(penL, penR, penT, penB);
+                  if (m === penL || m === penR) p.vx = -p.vx * 0.45;
+                  else p.vz = -p.vz * 0.45;
+                }
+                break;
+              }
+            }
+          }
+
+          // Floor bounce & realistic rolling friction
+          if (p.y < 0.18) {
+            p.y = 0.18;
+            if (Math.abs(p.vy) > 1.8) {
+              p.vy = -p.vy * p.spec.bounce;
+              p.vx *= 0.72;
+              p.vz *= 0.72;
+              p.bounces++;
+              if (p.bounces === 1) this.audio.playSFX(p.spec.sfx, 0.55);
+            } else {
+              p.vy = 0;
+              p.vx *= 0.85;
+              p.vz *= 0.85;
+              if (Math.hypot(p.vx, p.vz) < 0.35) {
+                p.settled = true;
+                p.activeHit = false;
+                break;
+              }
+            }
+          }
+
+          // Swept hit detection against Coworkers
+          if (p.activeHit && p.y < 2.0) {
+            let hitSomething = false;
+            for (let c = 0; c < this.coworkers.length; c++) {
+              const cw = this.coworkers[c];
+              if (cw.state === 'KO' || cw.state === 'FIRED') continue;
+              if (p.ownerType === 'coworker' && p.ownerId === cw.id) continue;
+              const dist = Math.hypot(cw.x - p.x, cw.z - p.z);
+              if (dist < p.spec.aoe) {
+                this._knockoutCoworker(cw, p);
+                hitSomething = true;
+                // Heavy items (PC, Chair, Desk) can bowl through multiple coworkers!
+                if (p.spec.mass < 3.0) {
+                  p.activeHit = false;
+                  p.vx *= -0.25;
+                  p.vz *= -0.25;
+                  p.vy = 2.6;
+                  break;
+                }
+              }
+            }
+            // Hit detection against Player (from rival coworkers)
+            if (!hitSomething && p.ownerType === 'coworker' && this.player.state === 'FREE') {
+              const dp = Math.hypot(this.player.x - p.x, this.player.z - p.z);
+              if (dp < p.spec.radius + 0.38) {
+                this.player.state = 'STAGGER';
+                this.player.staggerTimer = 0.65;
+                const inv = 1 / (Math.hypot(p.vx, p.vz) || 1);
+                this.player.vx = p.vx * inv * 6.5;
+                this.player.vz = p.vz * inv * 6.5;
+                p.activeHit = false;
+                this.shakeMag = Math.max(this.shakeMag, 0.24);
+                this.audio.playSFX('thud', 0.8);
+                this._spawnImpactParticles(this.player.x, 1.2, this.player.z, p.spec.color, 8);
+                this._showToast(`被同事用${p.spec.name}砸中踉蹌！`);
+              }
+            }
+          }
+        }
+
+        p.mesh.position.set(p.x, p.y, p.z);
+        if (!p.settled) {
+          p.mesh.rotation.x += p.rotVx * dt;
+          p.mesh.rotation.y += p.rotVy * dt;
+          p.mesh.rotation.z += p.rotVz * dt;
+        }
+      }
+    }
+
+    _knockoutCoworker(cw, proj) {
+      if (cw.heldItem) {
+        this._placeOfficeItem(cw.heldItem, cw.x, 0.04, cw.z, cw.rotY);
+        cw.heldItem = null;
+        if (cw.heldMesh) { cw.rig.holdAnchor.remove(cw.heldMesh); disposeObject3D(cw.heldMesh); cw.heldMesh = null; }
+      }
+      cw.state = 'KO';
+      cw.koTimer = 14.0; // Lies knocked out on the floor while Boss completely ignores them!
+      const speed = Math.hypot(proj.vx, proj.vz) || 1;
+      const dx = proj.vx / speed;
+      const dz = proj.vz / speed;
+      cw.vx = dx * proj.spec.knockback;
+      cw.vz = dz * proj.spec.knockback;
+      cw.koFallDir = Math.atan2(dx, dz);
+      cw.koFallAngle = 0;
+      cw.rig.setMood('ko');
+      cw.rig.starGroup.visible = true;
+
+      this.audio.playSFX(proj.spec.sfx, 0.9);
+      this.audio.playSFX('ko', 0.85);
+      this._spawnImpactParticles(cw.x, 1.25, cw.z, proj.spec.color, proj.spec.mass >= 2.5 ? 16 : 10);
+
+      if (proj.ownerType === 'player') {
+        this.koCount++;
+        this.itemsSmashed++;
+        this.combo++;
+        this.comboTimer = 3.2;
+        const pts = proj.spec.score * Math.min(4, this.combo);
+        this.score += pts;
+        this.hitStop = proj.spec.mass >= 2.5 ? 0.04 : 0.025;
+        this.shakeMag = Math.min(0.45, 0.12 + proj.spec.mass * 0.06);
+        const comboTxt = this.combo >= 2 ? ` ${this.combo}連擊!` : '';
+        this._showToast(`💥 ${proj.spec.name}擊倒${cw.name}！+${pts}${comboTxt}`);
+        this._updateHUD();
+
+        // Check Stage Clear condition
+        if (this.koCount >= STAGES[this.stageIdx].targetKO) {
+          this._finishStage(true, '目標擊倒數達成！老闆誇你今天超有效率！');
+        }
+      }
+    }
+
+    /* ---------------- BOSS PATROL STATE MACHINE & PUBLIC-AREA ZERO TOLERANCE ---------------- */
+    _updateBoss(dt) {
+      const cfg = STAGES[this.stageIdx];
+      const b = this.boss;
+      b.timer -= dt;
+
+      // Animate glass door smoothly whenever Boss is approaching or passing through door
+      const nearDoor = (Math.abs(b.x) < 2.2 && b.z > -7.8 && b.z < -4.4);
+      const targetDoor = (b.state === 'TELEGRAPH_OUT' || (b.state === 'PATROL_PUBLIC' && nearDoor)) ? -1.45 : 0;
+      b.doorAngle += (targetDoor - b.doorAngle) * Math.min(1, dt * 8);
+      this.bossDoorPivot.rotation.y = b.doorAngle;
+
+      let bossPose = 'STAND'; // 'STAND' | 'WALK' | 'SIT_PC' | 'SIT_SOFA' | 'READ_BOOK' | 'PHONE_WALK'
+
+      if (b.state === 'IN_OFFICE') {
+        b.inPublic = false;
+        b.officeActTimer -= dt;
+        if (b.officeActTimer <= 0) {
+          const acts = ['WORK_PC', 'BROWSE_BOOKS', 'SOFA_COFFEE', 'PHONE_PACE'];
+          const nextActs = acts.filter(a => a !== b.officeActivity);
+          b.officeActivity = nextActs[Math.floor(Math.random() * nextActs.length)];
+          b.officeActTimer = 3.0 + Math.random() * 2.4;
+        }
+
+        // Boss naturally walks to and performs his chosen private-office activity!
+        let tx = 0, tz = -7.6, faceY = 0, targetPose = 'STAND';
+        if (b.officeActivity === 'WORK_PC') {
+          tx = 0; tz = -9.92; faceY = 0; targetPose = 'SIT_PC';
+        } else if (b.officeActivity === 'BROWSE_BOOKS') {
+          tx = -3.45; tz = -9.85; faceY = Math.PI; targetPose = 'READ_BOOK';
+        } else if (b.officeActivity === 'SOFA_COFFEE') {
+          tx = 3.45; tz = -7.85; faceY = -Math.PI / 2; targetPose = 'SIT_SOFA';
+        } else {
+          // PHONE_PACE: pace calmly across clear front rug area inside Boss office
+          tx = Math.sin(this.clockTime * 0.9) * 1.65;
+          tz = -7.45;
+          faceY = Math.cos(this.clockTime * 0.9) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+          targetPose = 'PHONE_WALK';
+        }
+
+        const dx = tx - b.x, dz = tz - b.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.22 && targetPose !== 'PHONE_WALK') {
+          // Walk cleanly inside Boss office (detouring around executive desk at Z=-9.2 if needed)
+          const mx = (Math.abs(b.x) < 1.3 && Math.abs(b.z - (-9.2)) < 0.9 && tz < -9.4) ? (b.x >= 0 ? 1.6 : -1.6) : tx;
+          const sdx = mx - b.x, sdz = tz - b.z;
+          const sd = Math.hypot(sdx, sdz) || 1;
+          b.x += (sdx / sd) * 2.6 * dt;
+          b.z += (sdz / sd) * 2.6 * dt;
+          b.rotY = Math.atan2(sdx, sdz);
+          b.walkCycle += dt * 7;
+          bossPose = 'WALK';
+        } else if (targetPose === 'PHONE_WALK') {
+          b.x += (tx - b.x) * Math.min(1, dt * 3.5);
+          b.z += (tz - b.z) * Math.min(1, dt * 3.5);
+          b.rotY = faceY;
+          b.walkCycle += dt * 5.5;
+          bossPose = 'PHONE_WALK';
+        } else {
+          b.x = tx; b.z = tz; b.rotY = faceY;
+          bossPose = targetPose;
+        }
+
+        if (b.timer <= 0) {
+          b.state = 'TELEGRAPH_OUT';
+          b.timer = 2.15; // Fair 2.15s door-swing warning before stepping into public area!
+          this.audio.playSFX('door', 1.0);
+          this._updateBossBanner('warn', '⚠️ 老闆起身開門了！火速坐回位子！');
+          this._alertCoworkersBossComing();
+        }
+      } else if (b.state === 'TELEGRAPH_OUT') {
+        b.inPublic = false;
+        // Walk from wherever Boss was in his office to the front door threshold (0, -6.5)
+        const dx = 0 - b.x, dz = -6.5 - b.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.12) {
+          const step = Math.min(dist, 4.2 * dt);
+          b.x += (dx / dist) * step;
+          b.z += (dz / dist) * step;
+          b.rotY = Math.atan2(dx, dz);
+          b.walkCycle += dt * 8;
+          bossPose = 'WALK';
+        } else {
+          b.rotY = 0;
+        }
+        if (b.timer <= 0) {
+          this._enterPublicArea(cfg, false);
+        }
+      } else if (b.state === 'IN_RESTROOM' || b.state === 'OUT_OF_OFFICE') {
+        b.inPublic = false;
+        b.rig.root.visible = false;
+        if (b.timer <= 0) {
+          b.state = 'TELEGRAPH_BACK';
+          b.timer = 2.15;
+          this.audio.playSFX(b.destType === 'out' ? 'ding' : 'door', 1.0);
+          const msg = b.destType === 'out'
+            ? '🔔 電梯叮咚！老闆買完咖啡回來了！快坐好！'
+            : '🚪 廁所沖水聲！老闆上完廁所出來了！快坐好！';
+          this._updateBossBanner('warn', msg);
+          this._alertCoworkersBossComing();
+        }
+      } else if (b.state === 'TELEGRAPH_BACK') {
+        b.inPublic = false;
+        if (b.timer <= 0) {
+          b.rig.root.visible = true;
+          this._enterPublicArea(cfg, true);
+        }
+      } else if (b.state === 'PATROL_PUBLIC') {
+        // Boss is in public area until he steps back behind his glass door (z < -6.1) or exits into WC/Elevator
+        b.inPublic = (b.z > -6.15 && b.x > -11.65 && b.x < 11.65);
+
+        const wp = b.waypoints[b.wpIdx];
+        if (wp) {
+          const dx = wp.x - b.x;
+          const dz = wp.z - b.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.30) {
+            b.x = wp.x;
+            b.z = wp.z;
+            b.wpIdx++;
+            b.stuckTimer = 0;
+          } else {
+            const step = Math.min(dist, cfg.bossSpeed * dt);
+            b.x += (dx / dist) * step;
+            b.z += (dz / dist) * step;
+            b.rotY = Math.atan2(dx, dz);
+            b.walkCycle += dt * 8.5;
+            bossPose = 'WALK';
+
+            // Safety anti-stuck watchdog (guaranteed never stalls even on extreme frame drops)
+            const moved = Math.hypot(b.x - b.lastCheckX, b.z - b.lastCheckZ);
+            if (moved < 0.02) {
+              b.stuckTimer += dt;
+              if (b.stuckTimer > 0.5) {
+                b.x = wp.x; b.z = wp.z;
+                b.wpIdx++;
+                b.stuckTimer = 0;
+              }
+            } else {
+              b.stuckTimer = 0;
+              b.lastCheckX = b.x;
+              b.lastCheckZ = b.z;
+            }
+          }
+        } else {
+          // Finished patrol route -> exit public area cleanly to chosen destination!
+          this._leavePublicArea(cfg);
+        }
+
+        // ZERO-TOLERANCE PUBLIC AREA INSPECTION while Boss is in public area!
+        if (b.inPublic) {
+          this._bossInspectPublicArea(dt);
+        }
+      }
+
+      // Apply Boss rig transform & realistic pose animation
+      const isSeated = (bossPose === 'SIT_PC' || bossPose === 'SIT_SOFA');
+      b.rig.root.position.set(b.x, isSeated ? -0.26 : 0, b.z);
+      b.rig.root.rotation.y = b.rotY;
+
+      if (bossPose === 'SIT_PC') {
+        b.rig.leftLeg.rotation.x = -1.45;
+        b.rig.rightLeg.rotation.x = -1.45;
+        b.rig.leftArm.rotation.x = -1.1 + Math.sin(this.clockTime * 16) * 0.12;
+        b.rig.rightArm.rotation.x = -1.1 + Math.cos(this.clockTime * 16) * 0.12;
+      } else if (bossPose === 'SIT_SOFA') {
+        b.rig.leftLeg.rotation.x = -1.35;
+        b.rig.rightLeg.rotation.x = -1.05;
+        b.rig.leftArm.rotation.x = -0.35;
+        b.rig.rightArm.rotation.x = -1.25 + Math.sin(this.clockTime * 2.5) * 0.25; // Sipping coffee
+      } else if (bossPose === 'READ_BOOK') {
+        b.rig.leftLeg.rotation.x = 0;
+        b.rig.rightLeg.rotation.x = 0;
+        b.rig.leftArm.rotation.x = -0.5;
+        b.rig.rightArm.rotation.x = -1.65 + Math.sin(this.clockTime * 3.0) * 0.18; // Inspecting bookshelf
+      } else if (bossPose === 'PHONE_WALK') {
+        const sw = Math.sin(b.walkCycle) * 0.35;
+        b.rig.leftLeg.rotation.x = sw;
+        b.rig.rightLeg.rotation.x = -sw;
+        b.rig.leftArm.rotation.x = -sw * 0.5;
+        b.rig.rightArm.rotation.x = -2.35; // Holding phone to ear!
+      } else {
+        const swing = bossPose === 'WALK' ? Math.sin(b.walkCycle) * 0.48 : 0;
+        b.rig.leftLeg.rotation.x = swing;
+        b.rig.rightLeg.rotation.x = -swing;
+        b.rig.leftArm.rotation.x = -swing * 0.6;
+        b.rig.rightArm.rotation.x = swing * 0.6;
+      }
+    }
+
+    _enterPublicArea(cfg, fromSide = false) {
+      const b = this.boss;
+      b.state = 'PATROL_PUBLIC';
+      b.inPublic = true;
+      b.caughtTimer = 0;
+      b.stuckTimer = 0;
+
+      // INSTANT WHIP-CUT TO CLASSICAL MUSIC + FLAT OFFICE LED LIGHTING!
+      this._setVisualLightingMode(false, false);
+      this.audio.setMode('classical');
+
+      // Choose destination after patrol: back to office, restroom, or go out!
+      const prevDest = b.destType;
+      const r = Math.random();
+      let dest = 'office';
+      if (!fromSide) {
+        if (r < 0.36) dest = 'restroom';
+        else if (r < 0.70) dest = 'out';
+        else dest = 'office';
+      } else {
+        dest = r < 0.72 ? 'office' : (prevDest === 'restroom' ? 'out' : 'restroom');
+      }
+      b.destType = dest;
+
+      // Build 100% Orthogonal Clear-Aisle Waypoints (ZERO desk collisions, ZERO door traps!)
+      // Clear vertical aisles: X = [-10.6, -6.3, -2.1, 2.1, 6.3, 10.6]
+      // Clear horizontal aisles: Z = [-4.4, 0.0, 4.4]
+      const wps = [];
+      let curX, curZ;
+
+      if (!fromSide) {
+        // Stepping straight out of Boss glass office door (0, -6.4) into North clear aisle Z = -4.4
+        b.x = 0; b.z = -6.1;
+        wps.push({ x: 0, z: -4.4 });
+        curX = 0; curZ = -4.4;
+      } else if (prevDest === 'restroom') {
+        // Stepping out of West Restroom door into outer-left clear vertical aisle X = -10.6 -> North clear aisle Z = -4.4
+        b.x = -11.6; b.z = RESTROOM_POS.z;
+        wps.push({ x: -10.6, z: RESTROOM_POS.z });
+        wps.push({ x: -10.6, z: -4.4 });
+        curX = -10.6; curZ = -4.4;
+      } else {
+        // Stepping out of East Elevator into outer-right clear vertical aisle X = +10.6 -> North clear aisle Z = -4.4
+        b.x = 11.6; b.z = ELEVATOR_POS.z;
+        wps.push({ x: 10.6, z: ELEVATOR_POS.z });
+        wps.push({ x: 10.6, z: -4.4 });
+        curX = 10.6; curZ = -4.4;
+      }
+
+      // 2-3 orthogonal aisle-aligned inspection stops across the open office
+      const aisleX = [-6.3, -2.1, 2.1, 6.3];
+      const aisleZ = [-4.4, 0.0, 4.4];
+      const stops = 2 + Math.floor(Math.random() * 2);
+      for (let i = 0; i < stops; i++) {
+        const nx = aisleX[Math.floor(Math.random() * aisleX.length)];
+        const nz = aisleZ[Math.floor(Math.random() * aisleZ.length)];
+        if (nx !== curX) wps.push({ x: nx, z: curZ });
+        if (nz !== curZ) wps.push({ x: nx, z: nz });
+        curX = nx; curZ = nz;
+      }
+
+      // Fake-out extra stop on higher stages (strictly orthogonal!)
+      if (Math.random() < cfg.fakeoutChance) {
+        if (curZ !== 4.4) wps.push({ x: curX, z: 4.4 });
+        wps.push({ x: 2.1, z: 4.4 });
+        curX = 2.1; curZ = 4.4;
+      }
+
+      // Guaranteed Clear Orthogonal Exit Path to Chosen Destination!
+      if (dest === 'restroom') {
+        // Move horizontally along clear curZ to outer-left aisle (-10.6), then vertically to WC door (-2.8), then step inside
+        wps.push({ x: -10.6, z: curZ });
+        wps.push({ x: -10.6, z: RESTROOM_POS.z });
+        wps.push({ x: -11.9, z: RESTROOM_POS.z });
+      } else if (dest === 'out') {
+        // Move horizontally along clear curZ to outer-right aisle (+10.6), then vertically to Elevator (-2.8), then step inside
+        wps.push({ x: 10.6, z: curZ });
+        wps.push({ x: 10.6, z: ELEVATOR_POS.z });
+        wps.push({ x: 11.9, z: ELEVATOR_POS.z });
+      } else {
+        // Move vertically along clear curX to North aisle (-4.4), then horizontally to center door (0, -4.4), then step INSIDE Boss office (0, -7.5)
+        if (curZ !== -4.4) wps.push({ x: curX, z: -4.4 });
+        wps.push({ x: 0, z: -4.4 });
+        wps.push({ x: 0, z: -7.5 });
+      }
+
+      b.waypoints = wps;
+      b.wpIdx = 0;
+      b.lastCheckX = b.x;
+      b.lastCheckZ = b.z;
+
+      this._updateBossBanner(
+        this.player.state === 'SEATED' ? 'safe-sit' : 'danger',
+        this.player.state === 'SEATED' ? '🎻 老闆巡視中 — 乖乖打字裝認真！' : '🚨 老闆進公區了！快坐回座位！'
+      );
+    }
+
+    _leavePublicArea(cfg) {
+      const b = this.boss;
+      b.inPublic = false;
+      b.caughtTimer = 0;
+      const awayDur = cfg.bossAwayMin + Math.random() * 3.5;
+
+      if (b.destType === 'restroom') {
+        b.state = 'IN_RESTROOM';
+        b.timer = awayDur;
+        b.rig.root.visible = false;
+        this._updateBossBanner('party', '🚽 老闆去上廁所了 — 舞曲開炸狂砸！');
+      } else if (b.destType === 'out') {
+        b.state = 'OUT_OF_OFFICE';
+        b.timer = awayDur + 1.5;
+        b.rig.root.visible = false;
+        this._updateBossBanner('party', '☕ 老闆外出了 — 霓虹派對全面失控！');
+      } else {
+        b.state = 'IN_OFFICE';
+        b.timer = awayDur;
+        this._updateBossBanner('party', '🎉 老闆回辦公室了 — 繼續砸同事！');
+      }
+
+      // INSTANT SWITCH BACK TO RANDOMIZED PARTY MUSIC & DISCO/NEON/SPOTLIGHT LIGHTING!
+      this._setVisualLightingMode(true, true);
+      this.audio.setMode('party', true);
+
+      // Wake up seated coworkers to resume chaos!
+      this.coworkers.forEach(cw => {
+        if (cw.state === 'SEATED' || cw.state === 'RUSH_SEAT') {
+          cw.state = 'CHAOS';
+          cw.rig.setMood('wild');
+        }
+      });
+    }
+
+    _alertCoworkersBossComing() {
+      this.coworkers.forEach(cw => {
+        if (cw.state === 'CHAOS') {
+          cw.state = 'RUSH_SEAT';
+          cw.rig.setMood('panic');
+        }
+      });
+    }
+
+    _bossInspectPublicArea(dt) {
+      // 1. Check Player: Must be SEATED and NOT throwing/charging!
+      const playerSafe = (this.player.state === 'SEATED' && !this.charging && this.player.throwAnim <= 0);
+      if (!playerSafe) {
+        this.boss.caughtTimer += dt;
+        // Brief 0.28s visual grace right on threshold so it feels responsive, not cheap
+        if (this.boss.caughtTimer >= 0.28) {
+          const reason = this.player.throwAnim > 0 || this.charging
+            ? '被老闆抓包還在公區亂丟東西！直接開除！'
+            : '被老闆抓到沒坐在自己的位子上辦公！直接開除！';
+          this.player.state = 'ELIMINATED';
+          this.audio.playSFX('fired', 1.0);
+          this._finishStage(false, reason);
+          return;
+        }
+      } else {
+        this.boss.caughtTimer = Math.max(0, this.boss.caughtTimer - dt * 2);
+      }
+
+      // 2. Check Conscious AI Coworkers (Boss IGNORES KO'd coworkers on the floor!)
+      for (let i = 0; i < this.coworkers.length; i++) {
+        const cw = this.coworkers[i];
+        if (cw.state === 'RUSH_SEAT' || cw.state === 'CHAOS') {
+          const distToBoss = Math.hypot(cw.x - this.boss.x, cw.z - this.boss.z);
+          if (distToBoss < 5.2) {
+            if (cw.heldItem) {
+              this._placeOfficeItem(cw.heldItem, cw.x, 0.04, cw.z, cw.rotY);
+              cw.heldItem = null;
+              if (cw.heldMesh) { cw.rig.holdAnchor.remove(cw.heldMesh); disposeObject3D(cw.heldMesh); cw.heldMesh = null; }
+            }
+            cw.state = 'FIRED';
+            this.coworkersFired++;
+            this.audio.playSFX('fired', 0.65);
+            this._spawnImpactParticles(cw.x, 1.4, cw.z, 0xef4444, 14);
+            this._showToast(`📢 ${cw.name}沒坐好被老闆開除淘汰！`, true);
+          }
+        }
+      }
+    }
+
+    /* ---------------- PLAYER & COWORKER UPDATES ---------------- */
+    _resolveDeskCollisions(entity, radius = 0.42) {
+      entity.x = Math.max(BOUNDS.minX, Math.min(BOUNDS.maxX, entity.x));
+      entity.z = Math.max(BOUNDS.minZ, Math.min(BOUNDS.maxZ, entity.z));
+      for (let i = 0; i < this.deskColliders.length; i++) {
+        const c = this.deskColliders[i];
+        const closestX = Math.max(c.minX, Math.min(entity.x, c.maxX));
+        const closestZ = Math.max(c.minZ, Math.min(entity.z, c.maxZ));
+        const dx = entity.x - closestX;
+        const dz = entity.z - closestZ;
+        const distSq = dx * dx + dz * dz;
+        if (distSq < radius * radius) {
+          const dist = Math.sqrt(distSq) || 0.001;
+          const push = radius - dist;
+          entity.x += (dx / dist) * push;
+          entity.z += (dz / dist) * push;
+        }
+      }
+    }
+
+    _seatPlayerNow() {
+      const p = this.player;
+      p.x = this.playerSeat.seatX;
+      p.z = this.playerSeat.seatZ;
+      p.rotY = this.playerSeat.facingY;
+      p.state = 'SEATED';
+      p.throwAnim = 0;
+      this.charging = false;
+      this.chargeVal = 0;
+      if (p.heldItem) {
+        this._placeOfficeItem(p.heldItem, this.playerSeat.seatX + 0.9, 0.04, this.playerSeat.seatZ, p.rotY);
+      }
+      this._setPlayerHeld(null);
+      p.rig.setMood('work');
+      this.audio.playSFX('thud', 0.45);
+    }
+
+    _steerAroundDesks(x, z, tx, tz) {
+      const dist = Math.hypot(tx - x, tz - z) || 1;
+      // Check if straight segment to target hits any desk collider
+      let blocked = false;
+      const steps = Math.max(3, Math.ceil(dist / 0.6));
+      for (let s = 1; s <= steps && !blocked; s++) {
+        const px = x + ((tx - x) * s) / steps;
+        const pz = z + ((tz - z) * s) / steps;
+        for (let i = 0; i < this.deskColliders.length; i++) {
+          const c = this.deskColliders[i];
+          if (px > c.minX - 0.44 && px < c.maxX + 0.44 && pz > c.minZ - 0.44 && pz < c.maxZ + 0.44) {
+            blocked = true;
+            break;
+          }
+        }
+      }
+      if (!blocked) return { dx: (tx - x) / dist, dz: (tz - z) / dist };
+
+      // Mathematically guaranteed zero-stuck 2D Aisle-Grid Routing
+      const AISLE_X = [-10.5, -6.3, -2.1, 2.1, 6.3, 10.5];
+      const DESK_ROWS_Z = [-2.2, 2.2, 6.6];
+      let bestAx = AISLE_X[0], bestScore = Infinity;
+      for (let i = 0; i < AISLE_X.length; i++) {
+        const ax = AISLE_X[i];
+        const sc = Math.abs(x - ax) + Math.abs(tx - ax) * 0.55;
+        if (sc < bestScore) { bestScore = sc; bestAx = ax; }
+      }
+      const inClearX = AISLE_X.some(ax => Math.abs(x - ax) <= 0.48);
+      // Step 1: If inside a desk-row Z band while not in a vertical aisle, exit Z band first!
+      if (!inClearX) {
+        for (let r = 0; r < DESK_ROWS_Z.length; r++) {
+          const rz = DESK_ROWS_Z[r];
+          if (Math.abs(z - rz) < 0.96) {
+            const exitDir = (z >= rz) ? 1 : -1;
+            return { dx: 0, dz: exitDir };
+          }
+        }
+      }
+      // Step 2: Move horizontally along clear Z aisle into chosen vertical aisle
+      if (Math.abs(z - tz) > 0.65) {
+        if (Math.abs(x - bestAx) > 0.45) {
+          return { dx: bestAx > x ? 1 : -1, dz: 0 };
+        }
+        // Step 3: Sprint straight along vertical aisle to target Z
+        return { dx: 0, dz: tz > z ? 1 : -1 };
+      }
+      // Step 4: Sprint along clear target Z row directly to seat X
+      return { dx: tx >= x ? 1 : -1, dz: 0 };
+    }
+
+    _updatePlayer(dt) {
+      const p = this.player;
+      if (p.throwAnim > 0) p.throwAnim = Math.max(0, p.throwAnim - dt);
+
+      // Keyboard vector merged with Touch Joystick
+      let ix = this.moveInput.x;
+      let iz = this.moveInput.z;
+      if (this.keys['KeyA'] || this.keys['ArrowLeft'])  ix -= 1;
+      if (this.keys['KeyD'] || this.keys['ArrowRight']) ix += 1;
+      if (this.keys['KeyW'] || this.keys['ArrowUp'])    iz -= 1;
+      if (this.keys['KeyS'] || this.keys['ArrowDown'])  iz += 1;
+      const mag = Math.hypot(ix, iz);
+      if (mag > 1) { ix /= mag; iz /= mag; }
+
+      // Moving joystick breaks out of SEATED stance immediately
+      if (p.state === 'SEATED' && mag > 0.25 && !this.sitHeld) {
+        p.state = 'FREE';
+        p.rig.setMood(this.boss.inPublic ? 'panic' : 'wild');
+      }
+
+      if (p.state === 'STAGGER') {
+        // Adrenaline surge: pressing SIT breaks stagger immediately so coworker hits never cause unfair boss firing!
+        if (this.sitHeld) {
+          p.state = 'FREE';
+          p.staggerTimer = 0;
+        } else {
+          p.staggerTimer -= dt;
+          p.x += p.vx * dt;
+          p.z += p.vz * dt;
+          p.vx *= 0.88;
+          p.vz *= 0.88;
+          this._resolveDeskCollisions(p, 0.42);
+          if (p.staggerTimer <= 0) p.state = 'FREE';
+        }
+      }
+      if (p.state === 'FREE') {
+        const distToSeat = Math.hypot(this.playerSeat.seatX - p.x, this.playerSeat.seatZ - p.z);
+
+        // Holding SIT button: aisle-aware panic-sprint toward own desk, then physically dive-slide into chair within 2.4m!
+        if (this.sitHeld) {
+          if (distToSeat <= 2.65) {
+            this._seatPlayerNow();
+          } else {
+            const steer = this._steerAroundDesks(p.x, p.z, this.playerSeat.seatX, this.playerSeat.seatZ);
+            const sprintSpeed = 11.2;
+            p.x += steer.dx * sprintSpeed * dt;
+            p.z += steer.dz * sprintSpeed * dt;
+            p.rotY = Math.atan2(steer.dx, steer.dz);
+            p.walkCycle += dt * 15;
+            this._resolveDeskCollisions(p, 0.42);
+          }
+        } else if (mag > 0.08) {
+          const heavyPenalty = p.heldItem ? Math.max(0.68, 1 - ITEM_TYPES[p.heldItem].mass * 0.055) : 1.0;
+          const speed = (this.charging ? 4.2 : 6.8) * heavyPenalty;
+          p.x += ix * speed * dt;
+          p.z += iz * speed * dt;
+          p.rotY = Math.atan2(ix, iz);
+          p.walkCycle += dt * 11 * mag;
+          this._resolveDeskCollisions(p, 0.42);
+        }
+
+        // Charge throw & live 3D parabolic aim arc
+        if (this.charging) {
+          this.chargeVal = Math.min(1, this.chargeVal + dt * 1.35);
+          this._updateAimPreview();
+        } else {
+          this.aimLine.visible = false;
+          this.aimReticle.visible = false;
+        }
+      } else if (p.state === 'SEATED') {
+        p.x = this.playerSeat.seatX;
+        p.z = this.playerSeat.seatZ;
+        p.rotY = this.playerSeat.facingY;
+        this.aimLine.visible = false;
+        this.aimReticle.visible = false;
+        // Frantic pretend-typing sound when Boss is watching!
+        if (this.boss.inPublic) {
+          this.typingSfxTimer -= dt;
+          if (this.typingSfxTimer <= 0) {
+            this.typingSfxTimer = 0.09 + Math.random() * 0.07;
+            this.audio.playSFX('type', 0.5);
+          }
+        }
+      }
+
+      // Update Charge Ring SVG on Throw Button
+      const arc = document.getElementById('charge-arc');
+      arc.style.strokeDashoffset = String(289 * (1 - this.chargeVal));
+
+      // Update Seat Guide Arrow & Urgent Sit Button
+      const bossAlert = (this.boss.state === 'TELEGRAPH_OUT' || this.boss.state === 'TELEGRAPH_BACK' || this.boss.inPublic);
+      const sitBtn = document.getElementById('btn-sit');
+      sitBtn.classList.toggle('urgent', bossAlert && p.state !== 'SEATED');
+
+      if (bossAlert && p.state !== 'SEATED') {
+        this.seatArrow.visible = true;
+        const ang = Math.atan2(this.playerSeat.seatX - p.x, this.playerSeat.seatZ - p.z);
+        this.seatArrow.position.set(p.x + Math.sin(ang) * 1.15, 0.55 + Math.sin(this.clockTime * 10) * 0.1, p.z + Math.cos(ang) * 1.15);
+        this.seatArrow.rotation.y = ang;
+      } else {
+        this.seatArrow.visible = false;
+      }
+
+      // Pose Player Rig
+      const rig = p.rig;
+      rig.root.position.set(p.x, p.state === 'SEATED' ? -0.26 : 0, p.z);
+      rig.root.rotation.y = p.rotY;
+
+      if (p.state === 'SEATED') {
+        // Seated ergonomic typing pose!
+        rig.leftLeg.rotation.x = -1.45;
+        rig.rightLeg.rotation.x = -1.45;
+        rig.leftArm.rotation.x = -1.15 + Math.sin(this.clockTime * 28) * 0.14;
+        rig.rightArm.rotation.x = -1.15 + Math.cos(this.clockTime * 28) * 0.14;
+      } else {
+        const sw = (mag > 0.08 || this.sitHeld) ? Math.sin(p.walkCycle) * 0.58 : 0;
+        rig.leftLeg.rotation.x = sw;
+        rig.rightLeg.rotation.x = -sw;
+        if (p.heldItem) {
+          // Overhead hoist pose (Tao Zhu style!)
+          rig.leftArm.rotation.x = -2.7;
+          rig.rightArm.rotation.x = -2.7;
+        } else if (p.throwAnim > 0) {
+          rig.leftArm.rotation.x = -0.5;
+          rig.rightArm.rotation.x = -1.8;
+        } else {
+          rig.leftArm.rotation.x = -sw * 0.7;
+          rig.rightArm.rotation.x = sw * 0.7;
+        }
+      }
+    }
+
+    _updateAimPreview() {
+      const typeKey = this.player.heldItem || 'mug';
+      const spec = ITEM_TYPES[typeKey];
+      const spd = spec.speedMin + (spec.speedMax - spec.speedMin) * this.chargeVal;
+      const vy0 = (typeKey === 'desk' ? 6.8 : 5.2) + this.chargeVal * 3.8;
+      const dx = Math.sin(this.player.rotY);
+      const dz = Math.cos(this.player.rotY);
+      const sx = this.player.x, sy = 1.65, sz = this.player.z;
+
+      // Exact flight time to y=0.18
+      const disc = vy0 * vy0 + 2 * spec.gravity * (sy - 0.18);
+      const tFlight = (vy0 + Math.sqrt(Math.max(0, disc))) / spec.gravity;
+
+      const posAttr = this.aimLine.geometry.attributes.position;
+      for (let i = 0; i < 20; i++) {
+        const t = (i / 19) * tFlight;
+        const px = sx + dx * spd * t;
+        const py = Math.max(0.08, sy + vy0 * t - 0.5 * spec.gravity * t * t);
+        const pz = sz + dz * spd * t;
+        posAttr.setXYZ(i, px, py, pz);
+      }
+      posAttr.needsUpdate = true;
+      this.aimLine.visible = true;
+
+      this.aimReticle.position.set(sx + dx * spd * tFlight, 0.06, sz + dz * spd * tFlight);
+      this.aimReticle.visible = true;
+    }
+
+    _updateCoworkers(dt) {
+      const cfg = STAGES[this.stageIdx];
+      for (let i = 0; i < this.coworkers.length; i++) {
+        const cw = this.coworkers[i];
+        const rig = cw.rig;
+
+        if (cw.state === 'FIRED') {
+          // Dramatic launch out of office
+          rig.root.position.y += dt * 7.5;
+          rig.root.rotation.y += dt * 12;
+          if (rig.root.position.y > 10) rig.root.visible = false;
+          continue;
+        }
+
+        if (cw.state === 'KO') {
+          cw.x += cw.vx * dt;
+          cw.z += cw.vz * dt;
+          cw.vx *= 0.88;
+          cw.vz *= 0.88;
+          this._resolveDeskCollisions(cw, 0.42);
+          cw.koFallAngle = Math.min(Math.PI / 2, cw.koFallAngle + dt * 5.8);
+          rig.root.position.set(cw.x, 0.16, cw.z);
+          rig.root.rotation.set(cw.koFallAngle, cw.koFallDir, 0);
+          rig.starGroup.rotation.y += dt * 5;
+          // Recover after lying out for a while (if Boss is away) so the office stays wild
+          const activeCwCount = this.coworkers.filter(o => o.state === 'CHAOS').length;
+          cw.koTimer -= dt * (activeCwCount < 4 ? 2.4 : 1.0);
+          if (cw.koTimer <= 0 && !this.boss.inPublic) {
+            cw.state = 'CHAOS';
+            cw.rig.root.rotation.set(0, cw.rotY, 0);
+            cw.rig.starGroup.visible = false;
+            cw.rig.setMood('wild');
+          }
+          continue;
+        }
+
+        rig.root.rotation.x = 0;
+        rig.root.rotation.z = 0;
+
+        if (cw.state === 'RUSH_SEAT') {
+          const dx = cw.seat.seatX - cw.x;
+          const dz = cw.seat.seatZ - cw.z;
+          const d = Math.hypot(dx, dz);
+          const rushSpd = cw.slackerChance ? 3.2 : 6.4; // Slackers run slower -> risk getting fired!
+          if (d < 0.45) {
+            if (cw.heldItem) {
+              this._placeOfficeItem(cw.heldItem, cw.seat.seatX + 0.85, 0.04, cw.seat.seatZ, cw.rotY);
+              cw.heldItem = null;
+              if (cw.heldMesh) { cw.rig.holdAnchor.remove(cw.heldMesh); disposeObject3D(cw.heldMesh); cw.heldMesh = null; }
+            }
+            cw.x = cw.seat.seatX;
+            cw.z = cw.seat.seatZ;
+            cw.rotY = cw.seat.facingY;
+            cw.state = 'SEATED';
+            rig.setMood('work');
+          } else {
+            const st = this._steerAroundDesks(cw.x, cw.z, cw.seat.seatX, cw.seat.seatZ);
+            cw.x += st.dx * rushSpd * dt;
+            cw.z += st.dz * rushSpd * dt;
+            cw.rotY = Math.atan2(st.dx, st.dz);
+            cw.walkCycle += dt * 13;
+            this._resolveDeskCollisions(cw, 0.38);
+          }
+        } else if (cw.state === 'SEATED') {
+          cw.x = cw.seat.seatX;
+          cw.z = cw.seat.seatZ;
+          cw.rotY = cw.seat.facingY;
+          rig.root.position.set(cw.x, -0.26, cw.z);
+          rig.root.rotation.y = cw.rotY;
+          rig.leftLeg.rotation.x = -1.45;
+          rig.rightLeg.rotation.x = -1.45;
+          rig.leftArm.rotation.x = -1.1 + Math.sin(this.clockTime * 24 + cw.id) * 0.14;
+          rig.rightArm.rotation.x = -1.1 + Math.cos(this.clockTime * 24 + cw.id) * 0.14;
+          continue;
+        } else if (cw.state === 'CHAOS') {
+          // Unhinged wandering & throwing random stationery at other coworkers or player!
+          cw.wanderTimer -= dt;
+          if (cw.wanderTimer <= 0) {
+            cw.wanderTimer = 1.4 + Math.random() * 2.2;
+            cw.wanderX = Math.max(BOUNDS.minX + 1, Math.min(BOUNDS.maxX - 1, cw.seat.seatX + (Math.random() - 0.5) * 6.5));
+            cw.wanderZ = Math.max(BOUNDS.minZ + 1, Math.min(BOUNDS.maxZ - 1, cw.seat.seatZ + (Math.random() - 0.5) * 5.0));
+          }
+          const dx = cw.wanderX - cw.x;
+          const dz = cw.wanderZ - cw.z;
+          const d = Math.hypot(dx, dz);
+          if (d > 0.3) {
+            cw.x += (dx / d) * 3.4 * dt;
+            cw.z += (dz / d) * 3.4 * dt;
+            cw.rotY = Math.atan2(dx, dz);
+            cw.walkCycle += dt * 9;
+            this._resolveDeskCollisions(cw, 0.38);
+          }
+
+          // AI Coworkers MUST physically pick up a nearby real office item before throwing!
+          if (!cw.heldItem && !this.boss.inPublic) {
+            const nearIdx = this._findNearestWorldItem(cw.x, cw.z, 2.2);
+            if (nearIdx >= 0 && Math.random() < dt * 1.4) {
+              const picked = this.worldItems.splice(nearIdx, 1)[0];
+              this.scene.remove(picked.mesh);
+              disposeObject3D(picked.mesh);
+              cw.heldItem = picked.typeKey;
+              cw.heldMesh = createItemMesh(picked.typeKey);
+              cw.heldMesh.scale.setScalar(picked.typeKey === 'desk' ? 0.65 : 0.85);
+              cw.rig.holdAnchor.add(cw.heldMesh);
+            }
+          }
+          cw.throwCooldown -= dt * cfg.aiThrowRate;
+          if (cw.heldItem && cw.throwCooldown <= 0 && !this.boss.inPublic && this.boss.state !== 'TELEGRAPH_OUT' && this.boss.state !== 'TELEGRAPH_BACK') {
+            cw.throwCooldown = 2.4 + Math.random() * 3.0;
+            const targetPlayer = Math.random() < 0.25 && this.player.state === 'FREE';
+            let tx = this.player.x, tz = this.player.z;
+            if (!targetPlayer) {
+              const others = this.coworkers.filter(o => o.id !== cw.id && o.state === 'CHAOS');
+              if (others.length > 0) {
+                const pick = others[Math.floor(Math.random() * others.length)];
+                tx = pick.x; tz = pick.z;
+              }
+            }
+            const tdx = tx - cw.x, tdz = tz - cw.z;
+            const td = Math.hypot(tdx, tdz) || 1;
+            if (td < 11.5) {
+              const itemKey = cw.heldItem;
+              cw.heldItem = null;
+              if (cw.heldMesh) { cw.rig.holdAnchor.remove(cw.heldMesh); disposeObject3D(cw.heldMesh); cw.heldMesh = null; }
+              cw.rotY = Math.atan2(tdx, tdz);
+              this._launchProjectile('coworker', cw, itemKey, cw.x, 1.5, cw.z, tdx / td, tdz / td, 0.35 + Math.random() * 0.45);
+            }
+          }
+        }
+
+        rig.root.position.set(cw.x, 0, cw.z);
+        rig.root.rotation.y = cw.rotY;
+        const sw = Math.sin(cw.walkCycle) * 0.5;
+        rig.leftLeg.rotation.x = sw;
+        rig.rightLeg.rotation.x = -sw;
+        rig.leftArm.rotation.x = -sw * 0.7;
+        rig.rightArm.rotation.x = sw * 0.7;
+      }
+    }
+
+    _updatePartyLighting(dt) {
+      if (!this.isPartyVisuals) return;
+      const t = this.clockTime;
+      const mode = this.partyLightMode;
+
+      // Mode 0: Strobe Flash | Mode 1: Crossing Neon Lasers | Mode 2: Crossing Concert Spotlights
+      this.neonBeams.forEach(b => {
+        b.mesh.visible = (mode === 1 || mode === 0);
+        if (b.mesh.visible) {
+          b.mesh.rotation.y = Math.sin(t * (1.8 + b.idx * 0.3) + b.idx) * 1.1;
+          b.mesh.rotation.x = Math.cos(t * 1.4 + b.idx) * 0.35;
+          b.mat.opacity = mode === 1 ? 0.8 : (0.35 + 0.35 * Math.sin(t * 10 + b.idx));
+        }
+      });
+
+      this.spotCones.forEach(s => {
+        s.pivot.visible = (mode === 2 || mode === 1);
+        if (s.pivot.visible) {
+          s.pivot.rotation.z = Math.sin(t * 2.2 + s.phase) * 0.65;
+          s.pivot.rotation.x = Math.cos(t * 1.7 + s.phase) * 0.52;
+          s.mat.opacity = mode === 2 ? 0.24 : 0.12;
+        }
+      });
+
+      if (mode === 0) {
+        // Rhythmic club strobe (softened so it stays eye-friendly)
+        const beat = Math.sin(t * 12.5) > 0 ? 3.2 : 1.1;
+        this.partyPointA.intensity = beat;
+        this.partyPointB.intensity = 4.3 - beat;
+        this.partyPointC.intensity = 1.6 + Math.sin(t * 8) * 1.0;
+      } else {
+        this.partyPointA.intensity = 2.4;
+        this.partyPointB.intensity = 2.4;
+        this.partyPointC.intensity = 1.8;
+      }
+      this.partyPointA.position.x = Math.sin(t * 1.6) * 8;
+      this.partyPointB.position.x = -Math.sin(t * 1.6) * 8;
+    }
+
+    _updateParticles(dt) {
+      for (let i = this.particles.length - 1; i >= 0; i--) {
+        const pt = this.particles[i];
+        pt.life -= dt;
+        if (pt.life <= 0) {
+          this.scene.remove(pt.mesh);
+          this.particles.splice(i, 1);
+          continue;
+        }
+        pt.vy -= 14 * dt;
+        pt.mesh.position.x += pt.vx * dt;
+        pt.mesh.position.y = Math.max(0.06, pt.mesh.position.y + pt.vy * dt);
+        pt.mesh.position.z += pt.vz * dt;
+        pt.mesh.rotation.x += dt * 8;
+        pt.mesh.rotation.y += dt * 6;
+      }
+    }
+
+    _updateCamera(dt) {
+      // Smooth third-person follow camera locked behind player's back (zero disorienting flips)
+      const targetX = this.player.x * 0.72;
+      const targetZ = this.player.z + 9.2;
+      const targetY = 7.4;
+
+      let sx = 0, sy = 0;
+      if (this.shakeMag > 0.005) {
+        sx = (Math.random() - 0.5) * this.shakeMag;
+        sy = (Math.random() - 0.5) * this.shakeMag;
+        this.shakeMag *= Math.pow(0.04, dt);
+      }
+
+      this.camera.position.x += (targetX - this.camera.position.x) * Math.min(1, dt * 6.5) + sx;
+      this.camera.position.y += (targetY - this.camera.position.y) * Math.min(1, dt * 6.5) + sy;
+      this.camera.position.z += (targetZ - this.camera.position.z) * Math.min(1, dt * 6.5);
+      this.camera.lookAt(this.player.x * 0.65, 1.1, this.player.z - 2.6);
+    }
+
+    /* ---------------- HUD & END-OF-STAGE ---------------- */
+    _updateBossBanner(cls, text) {
+      const el = document.getElementById('boss-banner');
+      el.className = cls;
+      el.textContent = text;
+    }
+
+    _updateHUD() {
+      const cfg = STAGES[this.stageIdx];
+      document.getElementById('hud-day').textContent = cfg.day;
+      document.getElementById('hud-ko').textContent = `${this.koCount}/${cfg.targetKO}`;
+      document.getElementById('hud-time').textContent = String(Math.ceil(Math.max(0, this.timeLeft)));
+      document.getElementById('hud-score').textContent = String(this.score);
+    }
+
+    _showToast(msg, isFired = false) {
+      const layer = document.getElementById('toast-layer');
+      const div = document.createElement('div');
+      div.className = 'toast-msg' + (isFired ? ' fired' : '');
+      div.textContent = msg;
+      layer.appendChild(div);
+      while (layer.children.length > 3) layer.removeChild(layer.firstChild);
+      setTimeout(() => { if (div.parentNode) div.parentNode.removeChild(div); }, 1180);
+    }
+
+    _finishStage(won, reason) {
+      if (!this.running) return;
+      this.running = false;
+      this._resetAllInputs();
+      this.audio.setMode('off');
+      if (won) this.audio.playSFX('win', 1.0);
+
+      const cfg = STAGES[this.stageIdx];
+      const isFinal = won && this.stageIdx === STAGES.length - 1;
+
+      const stamp = document.getElementById('result-stamp');
+      const title = document.getElementById('result-title');
+      const reasonEl = document.getElementById('result-reason');
+      const primaryBtn = document.getElementById('btn-result-primary');
+
+      stamp.className = won ? 'clear-stamp' : 'fired-stamp';
+      stamp.textContent = isFinal ? '恭喜破關！' : (won ? '安全下班！' : '開除淘汰！');
+      title.textContent = isFinal ? '稱霸全公司！五天全勤混亂王' : (won ? `${cfg.day}打卡過關` : `${cfg.day}慘遭老闆開除`);
+      reasonEl.className = 'result-reason' + (won ? ' good' : '');
+      reasonEl.textContent = reason;
+
+      document.getElementById('stat-ko').textContent = `${this.koCount}/${cfg.targetKO}`;
+      document.getElementById('stat-score').textContent = String(this.score);
+      document.getElementById('stat-items').textContent = String(this.itemsSmashed);
+      document.getElementById('stat-fired').textContent = String(this.coworkersFired);
+
+      primaryBtn.textContent = isFinal ? '從週一再玩一次' : (won ? '進入下一關' : '重新挑戰本關');
+      primaryBtn.dataset.action = isFinal ? 'restart0' : (won ? 'next' : 'retry');
+
+      document.getElementById('controls').style.display = 'none';
+      document.getElementById('result-modal').classList.remove('hidden');
+    }
+
+    /* ---------------- MAIN LOOP ---------------- */
+    _loop(now) {
+      this._rafId = requestAnimationFrame((t) => this._loop(t));
+      const rawDt = Math.min(0.05, Math.max(0.001, (now - this._lastFrame) / 1000));
+      this._lastFrame = now;
+      this.clockTime += rawDt;
+
+      if (!this.running) {
+        // Gentle scenic orbit on Home Screen
+        this.camera.position.set(Math.sin(this.clockTime * 0.25) * 10, 9.2, 13.5);
+        this.camera.lookAt(0, 1.0, -1.5);
+        this._updatePartyLighting(rawDt);
+        this.renderer.render(this.scene, this.camera);
+        return;
+      }
+
+      if (this.hitStop > 0) {
+        this.hitStop -= rawDt;
+        this.renderer.render(this.scene, this.camera);
+        return;
+      }
+
+      // Countdown Timer
+      this.timeLeft -= rawDt;
+      if (this.timeLeft <= 0) {
+        this.timeLeft = 0;
+        this._finishStage(false, '下班時間到！你還沒砸倒足夠的同事！');
+        return;
+      }
+
+      if (this.comboTimer > 0) {
+        this.comboTimer -= rawDt;
+        if (this.comboTimer <= 0) this.combo = 0;
+      }
+
+      // Highlight nearest physical office item within pickup reach
+      if (this.player.state === 'FREE') {
+        const nIdx = this._findNearestWorldItem(this.player.x, this.player.z, 2.7);
+        if (nIdx >= 0) {
+          const it = this.worldItems[nIdx];
+          this.pickupRing.visible = true;
+          this.pickupRing.position.set(it.x, it.y + 0.03, it.z);
+          const pulse = 1 + Math.sin(this.clockTime * 8) * 0.1;
+          this.pickupRing.scale.set(pulse, pulse, 1);
+        } else {
+          this.pickupRing.visible = false;
+        }
+      } else {
+        this.pickupRing.visible = false;
+      }
+
+      this._updatePlayer(rawDt);
+      this._updateBoss(rawDt);
+      this._updateCoworkers(rawDt);
+      this._updateProjectiles(rawDt);
+      this._updateParticles(rawDt);
+      this._updatePartyLighting(rawDt);
+      this._updateCamera(rawDt);
+
+      // Update boss banner dynamically if player sits down during patrol
+      if (this.boss.inPublic) {
+        this._updateBossBanner(
+          this.player.state === 'SEATED' ? 'safe-sit' : 'danger',
+          this.player.state === 'SEATED' ? '🎻 老闆巡視中 — 乖乖打字裝認真！' : '🚨 老闆進公區了！火速坐回位子！'
+        );
+      }
+
+      // Refresh clock text smoothly
+      document.getElementById('hud-time').textContent = String(Math.ceil(Math.max(0, this.timeLeft)));
+      this.renderer.render(this.scene, this.camera);
+    }
+
+    /* ---------------- UI & MULTITOUCH CONTROLS ---------------- */
+    _bindUI() {
+      const syncMuteIcons = () => {
+        const icon = this.audio.muted ? '🔇' : '🔊';
+        document.getElementById('music-btn').textContent = icon;
+        document.getElementById('home-top-audio').textContent = icon;
+      };
+      document.getElementById('music-btn').addEventListener('click', () => { this.audio.init(); this.audio.toggleMute(); syncMuteIcons(); });
+      document.getElementById('home-top-audio').addEventListener('click', () => { this.audio.init(); this.audio.toggleMute(); syncMuteIcons(); });
+
+      document.getElementById('btn-start').addEventListener('click', () => this.startStage(0));
+      document.getElementById('btn-rules').addEventListener('click', () => document.getElementById('rules-modal').classList.remove('hidden'));
+      document.getElementById('btn-close-rules').addEventListener('click', () => document.getElementById('rules-modal').classList.add('hidden'));
+
+      document.getElementById('btn-result-primary').addEventListener('click', (e) => {
+        const act = e.currentTarget.dataset.action;
+        if (act === 'next') this.startStage(this.stageIdx + 1);
+        else if (act === 'restart0') this.startStage(0);
+        else this.startStage(this.stageIdx);
+      });
+      document.getElementById('btn-result-home').addEventListener('click', () => {
+        document.getElementById('result-modal').classList.add('hidden');
+        document.getElementById('hud').style.display = 'none';
+        document.getElementById('controls').style.display = 'none';
+        document.getElementById('home-screen').classList.remove('hidden');
+        document.getElementById('home-top-audio').style.display = 'flex';
+        this.audio.setMode('off');
+      });
+    }
+
+    _resetAllInputs() {
+      this.joyPointerId = null;
+      this.throwPtr = null;
+      this.sitPtr = null;
+      this.moveInput.x = 0;
+      this.moveInput.z = 0;
+      this.charging = false;
+      this.chargeVal = 0;
+      this.sitHeld = false;
+      this.keys = {};
+      const knob = document.getElementById('joy-knob');
+      if (knob) knob.style.transform = 'translate(0px, 0px)';
+      ['btn-throw', 'btn-grab', 'btn-sit'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('pressed');
+      });
+    }
+
+    _startThrowCharge() {
+      if (!this.running || this.player.state === 'ELIMINATED') return;
+      if (!this.player.heldItem) {
+        this._showToast('空手無法丟！請先靠近桌上或地上物品按「拿東西」');
+        return;
+      }
+      if (this.player.state === 'SEATED') {
+        this.player.state = 'FREE';
+        this.player.rig.setMood('wild');
+      }
+      // Soft forward-cone auto-aim toward nearest conscious coworker for crisp iPhone one-thumb throws
+      let bestTarget = null, bestD = 10.5;
+      const fx = Math.sin(this.player.rotY), fz = Math.cos(this.player.rotY);
+      for (let i = 0; i < this.coworkers.length; i++) {
+        const cw = this.coworkers[i];
+        if (cw.state === 'KO' || cw.state === 'FIRED') continue;
+        const dx = cw.x - this.player.x, dz = cw.z - this.player.z;
+        const d = Math.hypot(dx, dz);
+        if (d < bestD && d > 0.4) {
+          const dot = (dx * fx + dz * fz) / d;
+          if (dot > 0.35) { bestD = d; bestTarget = cw; }
+        }
+      }
+      if (bestTarget) {
+        this.player.rotY = Math.atan2(bestTarget.x - this.player.x, bestTarget.z - this.player.z);
+      }
+      this.charging = true;
+      this.chargeVal = 0.2;
+    }
+
+    _releaseThrow() {
+      if (!this.running || !this.charging) return;
+      this.charging = false;
+      if (!this.player.heldItem) { this.chargeVal = 0; return; }
+      const typeKey = this.player.heldItem;
+      const dx = Math.sin(this.player.rotY);
+      const dz = Math.cos(this.player.rotY);
+      this._launchProjectile('player', null, typeKey, this.player.x, 1.65, this.player.z, dx, dz, this.chargeVal);
+      this._setPlayerHeld(null);
+      this.player.throwAnim = 0.25;
+      this.chargeVal = 0;
+    }
+
+    _bindControls() {
+      // Multitouch isolated Virtual Joystick
+      const zone = document.getElementById('joy-zone');
+      const base = document.getElementById('joy-base');
+      const knob = document.getElementById('joy-knob');
+      const MAX_R = 42;
+
+      zone.addEventListener('pointerdown', (e) => {
+        if (this.joyPointerId !== null) return;
+        this.joyPointerId = e.pointerId;
+        zone.setPointerCapture(e.pointerId);
+        const rect = base.getBoundingClientRect();
+        this.joyOrigin.x = rect.left + rect.width / 2;
+        this.joyOrigin.y = rect.top + rect.height / 2;
+        this._updateJoy(e.clientX, e.clientY, knob, MAX_R);
+      });
+      zone.addEventListener('pointermove', (e) => {
+        if (e.pointerId !== this.joyPointerId) return;
+        this._updateJoy(e.clientX, e.clientY, knob, MAX_R);
+      });
+      const endJoy = (e) => {
+        if (e.pointerId !== this.joyPointerId) return;
+        this.joyPointerId = null;
+        this.moveInput.x = 0; this.moveInput.z = 0;
+        knob.style.transform = 'translate(0px, 0px)';
+      };
+      zone.addEventListener('pointerup', endJoy);
+      zone.addEventListener('pointercancel', endJoy);
+      zone.addEventListener('lostpointercapture', endJoy);
+
+      // Throw Button (Hold to aim & charge, release to hurl — instance pointerId + lostpointercapture so Stage 3 NEVER locks!)
+      const btnThrow = document.getElementById('btn-throw');
+      btnThrow.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (!this.running) return;
+        this.throwPtr = e.pointerId;
+        try { btnThrow.setPointerCapture(e.pointerId); } catch (_) {}
+        btnThrow.classList.add('pressed');
+        this._startThrowCharge();
+      });
+      const endThrow = (e) => {
+        if (this.throwPtr === null || (e && e.pointerId !== undefined && e.pointerId !== this.throwPtr)) return;
+        this.throwPtr = null;
+        btnThrow.classList.remove('pressed');
+        this._releaseThrow();
+      };
+      btnThrow.addEventListener('pointerup', endThrow);
+      btnThrow.addEventListener('pointercancel', endThrow);
+      btnThrow.addEventListener('lostpointercapture', endThrow);
+
+      // Grab Physical Office Item Button
+      const btnGrab = document.getElementById('btn-grab');
+      btnGrab.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (!this.running) return;
+        this._grabNearestItem();
+      });
+
+      // Panic Sit Button (Hold to sprint-dive into own chair)
+      const btnSit = document.getElementById('btn-sit');
+      btnSit.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (!this.running) return;
+        this.sitPtr = e.pointerId;
+        try { btnSit.setPointerCapture(e.pointerId); } catch (_) {}
+        btnSit.classList.add('pressed');
+        this.sitHeld = true;
+        if (this.player.state === 'FREE' || this.player.state === 'STAGGER') {
+          const dSeat = Math.hypot(this.playerSeat.seatX - this.player.x, this.playerSeat.seatZ - this.player.z);
+          if (dSeat <= 2.65) this._seatPlayerNow();
+        }
+      });
+      const endSit = (e) => {
+        if (this.sitPtr === null || (e && e.pointerId !== undefined && e.pointerId !== this.sitPtr)) return;
+        this.sitPtr = null;
+        btnSit.classList.remove('pressed');
+        this.sitHeld = false;
+      };
+      btnSit.addEventListener('pointerup', endSit);
+      btnSit.addEventListener('pointercancel', endSit);
+      btnSit.addEventListener('lostpointercapture', endSit);
+
+      // Desktop Keyboard Support
+      window.addEventListener('keydown', (e) => {
+        this.keys[e.code] = true;
+        if (e.code === 'Space' && !e.repeat) this._startThrowCharge();
+        if (e.code === 'KeyE' && !e.repeat && this.running) this._grabNearestItem();
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.sitHeld = true;
+      });
+      window.addEventListener('keyup', (e) => {
+        this.keys[e.code] = false;
+        if (e.code === 'Space') this._releaseThrow();
+        if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.sitHeld = false;
+      });
+    }
+
+    _updateJoy(cx, cy, knob, maxR) {
+      let dx = cx - this.joyOrigin.x;
+      let dy = cy - this.joyOrigin.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+      knob.style.transform = `translate(${dx}px, ${dy}px)`;
+      this.moveInput.x = dx / maxR;
+      this.moveInput.z = dy / maxR;
+    }
+  }
+
+  window.addEventListener('load', () => {
+    window.__OFFICE_CHAOS__ = new OfficeChaosGame();
+  });
+})();
+</script>
+</body>
+</html>
