@@ -38,7 +38,8 @@
     }
     #game-canvas {
       display: block;
-      width: 100%;
+      width: 100vw;
+      height: 100vh;
       height: 100dvh;
       position: fixed;
       inset: 0;
@@ -474,7 +475,7 @@
     <div class="hud-row">
       <div class="hud-pill"><span id="hud-day">週一</span> · <span class="accent" id="hud-ko">0/6</span> 目標</div>
       <div class="hud-pill">⏱ <span id="hud-time">65</span>s · <span class="accent" id="hud-score">0</span>分</div>
-      <button id="music-btn" type="button" aria-label="音樂開關">🔊</button>
+      <div style="display:flex;gap:6px;align-items:center;"><button id="fs-btn" type="button" aria-label="全螢幕" style="pointer-events:auto;cursor:pointer;width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,0.22);background:rgba(15,23,42,0.8);color:#f8fafc;font-size:15px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">⛶</button><button id="music-btn" type="button" aria-label="音樂開關">🔊</button></div>
     </div>
     <div id="boss-banner" class="party">🎉 老闆在辦公室裡 — 狂丟文具開趴！</div>
     <div id="held-badge">手持：空手（靠近桌上或地上物品按「拿東西」）</div>
@@ -1425,8 +1426,10 @@
       this.scene.background = new THREE.Color(0x111827);
       this.scene.fog = new THREE.Fog(0x111827, 24, 48);
 
-      this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 90);
+      this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.1, 100);
       this.camera.position.set(0, 10.5, 16.5);
+      this._isPortrait = window.innerHeight > window.innerWidth;
+      this._updateCameraProjection();
 
       // Game State
       this.running = false;
@@ -1483,15 +1486,28 @@
       this._bindControls();
 
       window.addEventListener('resize', () => this._onResize());
+      window.addEventListener('orientationchange', () => setTimeout(() => this._onResize(), 120));
+      if (window.visualViewport) window.visualViewport.addEventListener('resize', () => this._onResize());
       this._lastFrame = performance.now();
       this._rafId = requestAnimationFrame((t) => this._loop(t));
     }
 
-    _onResize() {
-      const w = window.innerWidth, h = window.innerHeight;
-      this.camera.aspect = w / h;
+    _updateCameraProjection() {
+      const w = (window.visualViewport && window.visualViewport.width) || window.innerWidth;
+      const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
+      const aspect = Math.max(0.35, w / Math.max(1, h));
+      this._isPortrait = aspect < 0.85;
+      // Guarantee wide horizontal FOV (~66 deg) on tall portrait iPhone 17 screens so side coworkers are clearly visible!
+      const targetHalfHFovRad = (this._isPortrait ? 33 : 42) * (Math.PI / 180);
+      const vFovDeg = 2 * Math.atan(Math.tan(targetHalfHFovRad) / aspect) * (180 / Math.PI);
+      this.camera.fov = this._isPortrait ? Math.min(92, Math.max(62, vFovDeg)) : 54;
+      this.camera.aspect = aspect;
       this.camera.updateProjectionMatrix();
-      this.renderer.setSize(w, h);
+      if (this.renderer) this.renderer.setSize(Math.round(w), Math.round(h), false);
+    }
+
+    _onResize() {
+      this._updateCameraProjection();
     }
 
     /* ---------------- LIGHTING SYSTEM ---------------- */
@@ -2449,7 +2465,7 @@
     _launchProjectile(ownerType, ownerObj, typeKey, startX, startY, startZ, dirX, dirZ, power01) {
       const spec = ITEM_TYPES[typeKey];
       const spd = spec.speedMin + (spec.speedMax - spec.speedMin) * power01;
-      const pitchVy = (typeKey === 'desk' ? 6.8 : 5.2) + power01 * 3.8;
+      const pitchVy = (typeKey === 'desk' ? 5.0 : 3.8) + power01 * 2.6;
 
       const mesh = createItemMesh(typeKey);
       mesh.position.set(startX, startY, startZ);
@@ -2509,17 +2525,19 @@
         const p = this.projectiles[i];
         p.life -= dt;
         if (p.settled || p.life <= 0) {
-          // Physically return landed projectile to the office floor as a real pickupable item!
-          const landX = p.x, landZ = p.z, landRot = p.mesh.rotation.y, landType = p.typeKey;
+          // Physically return landed projectile right where it stopped (desk top or floor) as a real pickupable item!
+          const landX = p.x, landY = (p.landY !== undefined ? p.landY : 0.04), landZ = p.z;
+          const landRot = p.mesh.rotation.y, landType = p.typeKey;
           this.scene.remove(p.mesh);
           disposeObject3D(p.mesh);
           this.projectiles.splice(i, 1);
-          this._placeOfficeItem(landType, landX, 0.04, landZ, landRot);
+          this._placeOfficeItem(landType, landX, landY, landZ, landRot);
           continue;
         }
 
+        const gEff = p.spec.gravity * 1.35;
         for (let s = 0; s < SUBSTEPS; s++) {
-          p.vy -= p.spec.gravity * subDt;
+          p.vy -= gEff * subDt;
           p.x += p.vx * subDt;
           p.y += p.vy * subDt;
           p.z += p.vz * subDt;
@@ -2530,42 +2548,60 @@
           if (p.z < BOUNDS.minZ) { p.z = BOUNDS.minZ; p.vz = -p.vz * 0.5; }
           if (p.z > BOUNDS.maxZ) { p.z = BOUNDS.maxZ; p.vz = -p.vz * 0.5; }
 
-          // Desk tabletop & side collision physics
-          if (p.y < 0.86) {
+          // Desk tabletop & side collision physics (with clean tabletop settling & side push-out — ZERO mid-air hovering!)
+          if (p.y < 0.84) {
             for (let d = 0; d < this.deskColliders.length; d++) {
               const c = this.deskColliders[d];
-              if (p.x > c.minX - 0.15 && p.x < c.maxX + 0.15 && p.z > c.minZ - 0.15 && p.z < c.maxZ + 0.15) {
-                if (p.y > 0.62 && p.vy < 0) {
-                  p.y = 0.86;
-                  p.vy = -p.vy * Math.max(0.28, p.spec.bounce);
-                  p.vx *= 0.82; p.vz *= 0.82;
+              if (p.x > c.minX - 0.14 && p.x < c.maxX + 0.14 && p.z > c.minZ - 0.14 && p.z < c.maxZ + 0.14) {
+                if (p.y > 0.58 && p.vy <= 0.2) {
+                  p.y = 0.82;
+                  if (Math.abs(p.vy) > 1.7) {
+                    p.vy = -p.vy * Math.max(0.24, p.spec.bounce);
+                    p.vx *= 0.72; p.vz *= 0.72;
+                    p.bounces++;
+                    if (p.bounces === 1) this.audio.playSFX(p.spec.sfx, 0.55);
+                  } else {
+                    p.vy = 0;
+                    p.vx *= 0.78; p.vz *= 0.78;
+                    if (Math.hypot(p.vx, p.vz) < 0.55) {
+                      p.settled = true;
+                      p.landY = 0.80;
+                      p.activeHit = false;
+                      break;
+                    }
+                  }
                 } else {
-                  const penL = Math.abs(p.x - c.minX), penR = Math.abs(c.maxX - p.x);
-                  const penT = Math.abs(p.z - c.minZ), penB = Math.abs(c.maxZ - p.z);
+                  // Physically eject outside desk side so projectile NEVER gets stuck inside a desk!
+                  const penL = Math.abs(p.x - (c.minX - 0.15)), penR = Math.abs((c.maxX + 0.15) - p.x);
+                  const penT = Math.abs(p.z - (c.minZ - 0.15)), penB = Math.abs((c.maxZ + 0.15) - p.z);
                   const m = Math.min(penL, penR, penT, penB);
-                  if (m === penL || m === penR) p.vx = -p.vx * 0.45;
-                  else p.vz = -p.vz * 0.45;
+                  if (m === penL) { p.x = c.minX - 0.16; p.vx = -Math.abs(p.vx) * 0.45; }
+                  else if (m === penR) { p.x = c.maxX + 0.16; p.vx = Math.abs(p.vx) * 0.45; }
+                  else if (m === penT) { p.z = c.minZ - 0.16; p.vz = -Math.abs(p.vz) * 0.45; }
+                  else { p.z = c.maxZ + 0.16; p.vz = Math.abs(p.vz) * 0.45; }
                 }
                 break;
               }
             }
           }
+          if (p.settled) break;
 
-          // Floor bounce & realistic rolling friction
-          if (p.y < 0.18) {
-            p.y = 0.18;
-            if (Math.abs(p.vy) > 1.8) {
+          // Floor bounce & crisp rolling friction
+          if (p.y < 0.14) {
+            p.y = 0.14;
+            if (Math.abs(p.vy) > 1.7) {
               p.vy = -p.vy * p.spec.bounce;
-              p.vx *= 0.72;
-              p.vz *= 0.72;
+              p.vx *= 0.70;
+              p.vz *= 0.70;
               p.bounces++;
               if (p.bounces === 1) this.audio.playSFX(p.spec.sfx, 0.55);
             } else {
               p.vy = 0;
-              p.vx *= 0.85;
-              p.vz *= 0.85;
-              if (Math.hypot(p.vx, p.vz) < 0.35) {
+              p.vx *= 0.80;
+              p.vz *= 0.80;
+              if (Math.hypot(p.vx, p.vz) < 0.55) {
                 p.settled = true;
+                p.landY = 0.04;
                 p.activeHit = false;
                 break;
               }
@@ -3303,20 +3339,21 @@
       const typeKey = this.player.heldItem || 'mug';
       const spec = ITEM_TYPES[typeKey];
       const spd = spec.speedMin + (spec.speedMax - spec.speedMin) * this.chargeVal;
-      const vy0 = (typeKey === 'desk' ? 6.8 : 5.2) + this.chargeVal * 3.8;
+      const vy0 = (typeKey === 'desk' ? 5.0 : 3.8) + this.chargeVal * 2.6;
       const dx = Math.sin(this.player.rotY);
       const dz = Math.cos(this.player.rotY);
       const sx = this.player.x, sy = 1.65, sz = this.player.z;
 
-      // Exact flight time to y=0.18
-      const disc = vy0 * vy0 + 2 * spec.gravity * (sy - 0.18);
-      const tFlight = (vy0 + Math.sqrt(Math.max(0, disc))) / spec.gravity;
+      // Exact flight time to y=0.18 with crisp Earth gravity
+      const gEff = spec.gravity * 1.35;
+      const disc = vy0 * vy0 + 2 * gEff * (sy - 0.18);
+      const tFlight = (vy0 + Math.sqrt(Math.max(0, disc))) / gEff;
 
       const posAttr = this.aimLine.geometry.attributes.position;
       for (let i = 0; i < 20; i++) {
         const t = (i / 19) * tFlight;
         const px = sx + dx * spd * t;
-        const py = Math.max(0.08, sy + vy0 * t - 0.5 * spec.gravity * t * t);
+        const py = Math.max(0.08, sy + vy0 * t - 0.5 * gEff * t * t);
         const pz = sz + dz * spd * t;
         posAttr.setXYZ(i, px, py, pz);
       }
@@ -3555,9 +3592,9 @@
         this._camBaseY = 7.4;
         this._camBaseZ = this.player.z + 9.2;
       }
-      const targetX = this.player.x * 0.72;
-      const targetZ = this.player.z + 9.2;
-      const targetY = 7.4;
+      const targetX = this.player.x * (this._isPortrait ? 0.82 : 0.72);
+      const targetZ = this.player.z + (this._isPortrait ? 13.2 : 9.2);
+      const targetY = this._isPortrait ? 11.5 : 7.4;
       const k = Math.min(1, dt * 7.5);
       this._camBaseX += (targetX - this._camBaseX) * k;
       this._camBaseY += (targetY - this._camBaseY) * k;
@@ -3717,6 +3754,21 @@
       };
       document.getElementById('music-btn').addEventListener('click', () => { this.audio.init(); this.audio.toggleMute(); syncMuteIcons(); });
       document.getElementById('home-top-audio').addEventListener('click', () => { this.audio.init(); this.audio.toggleMute(); syncMuteIcons(); });
+      const fsBtn = document.getElementById('fs-btn');
+      if (fsBtn) {
+        fsBtn.addEventListener('click', () => {
+          const docEl = document.documentElement;
+          const isFs = document.fullscreenElement || document.webkitFullscreenElement;
+          if (!isFs) {
+            const req = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+            if (req) try { req.call(docEl); } catch (_) {}
+          } else {
+            const ex = document.exitFullscreen || document.webkitExitFullscreen;
+            if (ex) try { ex.call(document); } catch (_) {}
+          }
+          setTimeout(() => this._onResize(), 150);
+        });
+      }
 
       document.getElementById('btn-start').addEventListener('click', () => this.startStage(0));
       document.getElementById('btn-rules').addEventListener('click', () => document.getElementById('rules-modal').classList.remove('hidden'));
