@@ -1584,19 +1584,17 @@
         this.dirLight.intensity = 0.40;
         this.partyPointA.intensity = 2.2;
         this.partyPointB.intensity = 2.2;
-        if (this.ledPanelMat) this.ledPanelMat.emissiveIntensity = 0.18;
+        if (this.ledPanelMat) this.ledPanelMat.color.setHex(0x334155);
+        if (this.ledFloorGroup) this.ledFloorGroup.visible = false;
       } else {
-        this.scene.background.setHex(0xdbe4ef);
-        this.scene.fog.color.setHex(0xdbe4ef);
-        this.hemiLight.intensity = 1.05;
-        this.dirLight.intensity = 0.96;
+        this.scene.background.setHex(0xe2eaf4);
+        this.scene.fog.color.setHex(0xe2eaf4);
+        this.hemiLight.intensity = 1.12;
+        this.dirLight.intensity = 0.98;
         this.partyPointA.intensity = 0;
         this.partyPointB.intensity = 0;
-        if (this.ledPanelMat) {
-          this.ledPanelMat.color.setHex(0xffffff);
-          this.ledPanelMat.emissive.setHex(0xf1f5f9);
-          this.ledPanelMat.emissiveIntensity = 0.95;
-        }
+        if (this.ledPanelMat) this.ledPanelMat.color.setHex(0xffffff);
+        if (this.ledFloorGroup) this.ledFloorGroup.visible = true;
       }
     }
 
@@ -1622,20 +1620,40 @@
       rightWall.position.set(12.8, 2.9, 0.5);
       this.scene.add(backWall, leftWall, rightWall);
 
-      // Ceiling Flat LED Panel Grid (visible cues when switching back to normal office!)
-      this.ledPanelMat = new THREE.MeshLambertMaterial({
+      // Unobstructed Flat Office LED Lighting Effect (high wall-mounted LED light bars + subtle rectangular floor light pools — NEVER blocks camera!)
+      this.ledPanelMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+      // Sleek architectural LED linear panels mounted high along North/West/East walls (always behind/beside camera, 0 occlusion)
+      for (let gx = -8; gx <= 8; gx += 4) {
+        const backBar = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 0.10), this.ledPanelMat);
+        backBar.position.set(gx, 5.35, -10.94);
+        this.scene.add(backBar);
+      }
+      for (let gz = -4; gz <= 6; gz += 5) {
+        const leftBar = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.16, 2.8), this.ledPanelMat);
+        leftBar.position.set(-12.54, 5.25, gz);
+        const rightBar = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.16, 2.8), this.ledPanelMat);
+        rightBar.position.set(12.54, 5.25, gz);
+        this.scene.add(leftBar, rightBar);
+      }
+
+      // Soft rectangular flat-LED ceiling light-pool reflections projected onto the office floor when Boss is in public area
+      this.ledFloorGroup = new THREE.Group();
+      const poolGeo = new THREE.PlaneGeometry(3.2, 2.2);
+      poolGeo.rotateX(-Math.PI / 2);
+      const poolMat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
-        emissive: 0xe2e8f0,
-        emissiveIntensity: 0.9,
-        roughness: 0.3
+        transparent: true,
+        opacity: 0.11,
+        depthWrite: false
       });
       for (let gx = -8; gx <= 8; gx += 4) {
         for (let gz = -4; gz <= 8; gz += 4) {
-          const panel = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 1.1), this.ledPanelMat);
-          panel.position.set(gx, 5.72, gz);
-          this.scene.add(panel);
+          const pool = new THREE.Mesh(poolGeo, poolMat);
+          pool.position.set(gx, 0.012, gz);
+          this.ledFloorGroup.add(pool);
         }
       }
+      this.scene.add(this.ledFloorGroup);
 
       // Boss's Private Glass Office (North Center: Z -11 to -6)
       const glassMat = new THREE.MeshLambertMaterial({
