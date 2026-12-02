@@ -1497,10 +1497,8 @@
       const h = (window.visualViewport && window.visualViewport.height) || window.innerHeight;
       const aspect = Math.max(0.35, w / Math.max(1, h));
       this._isPortrait = aspect < 0.85;
-      // Guarantee wide horizontal FOV (~66 deg) on tall portrait iPhone 17 screens so side coworkers are clearly visible!
-      const targetHalfHFovRad = (this._isPortrait ? 33 : 42) * (Math.PI / 180);
-      const vFovDeg = 2 * Math.atan(Math.tan(targetHalfHFovRad) / aspect) * (180 / Math.PI);
-      this.camera.fov = this._isPortrait ? Math.min(92, Math.max(62, vFovDeg)) : 54;
+      // Natural, crisp third-person FOV (zero fisheye distortion, characters stay large & vivid!)
+      this.camera.fov = this._isPortrait ? 64 : 52;
       this.camera.aspect = aspect;
       this.camera.updateProjectionMatrix();
       if (this.renderer) this.renderer.setSize(Math.round(w), Math.round(h), false);
@@ -2026,6 +2024,7 @@
       this.player.staggerTimer = 0;
       this._setPlayerHeld(null);
       this.player.rig.setMood('wild');
+      this._camBaseX = undefined;
 
       // Reset Boss inside private office doing his own executive tasks
       this.boss.x = 0;
@@ -3586,19 +3585,37 @@
     }
 
     _updateCamera(dt) {
-      // Smooth third-person follow camera locked behind player's back (shake decoupled from base pos -> zero drift!)
+      // Silky-smooth 1:1 full-scene follow camera with movement look-ahead & frame-rate-independent exponential damping
+      const lookAheadX = this.moveInput.x * 1.4;
+      const lookAheadZ = this.moveInput.z * 1.0;
+
+      const camOffY = this._isPortrait ? 8.2 : 7.2;
+      const camOffZ = this._isPortrait ? 9.4 : 8.6;
+
+      // Full 1:1 tracking across the entire office (from West WC/Printer to East Elevator, North Boss Office to South Desks)
+      const targetX = Math.max(-10.8, Math.min(10.8, this.player.x + lookAheadX * 0.65));
+      const targetY = camOffY;
+      const targetZ = Math.max(-2.5, Math.min(18.5, this.player.z + camOffZ + lookAheadZ * 0.4));
+
+      const targetLookX = Math.max(-11.2, Math.min(11.2, this.player.x + lookAheadX));
+      const targetLookZ = this.player.z - 2.2 + lookAheadZ * 0.6;
+
       if (this._camBaseX === undefined) {
-        this._camBaseX = this.player.x * 0.72;
-        this._camBaseY = 7.4;
-        this._camBaseZ = this.player.z + 9.2;
+        this._camBaseX = targetX;
+        this._camBaseY = targetY;
+        this._camBaseZ = targetZ;
+        this._camLookX = targetLookX;
+        this._camLookZ = targetLookZ;
       }
-      const targetX = this.player.x * (this._isPortrait ? 0.82 : 0.72);
-      const targetZ = this.player.z + (this._isPortrait ? 13.2 : 9.2);
-      const targetY = this._isPortrait ? 11.5 : 7.4;
-      const k = Math.min(1, dt * 7.5);
-      this._camBaseX += (targetX - this._camBaseX) * k;
-      this._camBaseY += (targetY - this._camBaseY) * k;
-      this._camBaseZ += (targetZ - this._camBaseZ) * k;
+
+      // Frame-rate-independent exponential smoothing -> buttery smooth with zero jitter on 60Hz/120Hz ProMotion iPhone 17!
+      const posAlpha = 1 - Math.exp(-7.5 * dt);
+      const lookAlpha = 1 - Math.exp(-9.5 * dt);
+      this._camBaseX += (targetX - this._camBaseX) * posAlpha;
+      this._camBaseY += (targetY - this._camBaseY) * posAlpha;
+      this._camBaseZ += (targetZ - this._camBaseZ) * posAlpha;
+      this._camLookX += (targetLookX - this._camLookX) * lookAlpha;
+      this._camLookZ += (targetLookZ - this._camLookZ) * lookAlpha;
 
       let sx = 0, sy = 0;
       if (this.shakeMag > 0.005) {
@@ -3607,7 +3624,7 @@
         this.shakeMag *= Math.pow(0.04, dt);
       }
       this.camera.position.set(this._camBaseX + sx, this._camBaseY + sy, this._camBaseZ);
-      this.camera.lookAt(this.player.x * 0.65, 1.1, this.player.z - 2.6);
+      this.camera.lookAt(this._camLookX, 1.15, this._camLookZ);
     }
 
     /* ---------------- HUD & END-OF-STAGE ---------------- */
